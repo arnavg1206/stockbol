@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffeb">
+  <title>StockBol</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-state="idle" data-mode="restaurant">
+  <header>
+    <h1>StockBol</h1>
+    <div class="toggle" role="group" aria-label="Mode">
+      <button type="button" data-mode-button="restaurant" aria-pressed="true">Restaurant</button>
+      <button type="button" data-mode-button="clinic" aria-pressed="false">Clinic</button>
+    </div>
+  </header>
+
+  <main>
+    <section data-view="bolo">
+      <p id="status" class="status" role="status">Taiyaar</p>
+      <textarea id="box" rows="3" placeholder="Tap karo, Wispr se bolo" aria-label="Tap karo, Wispr se bolo"
+        autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" disabled></textarea>
+      <button type="button" id="mic" class="button secondary small" hidden>Browser mic</button>
+      <p id="reply" class="reply" aria-live="polite">Boliye: “Add 5 kg tomato”</p>
+      <div id="actions"></div>
+      <div id="heard" class="heard" hidden>
+        <p><small>Aapne bola</small><span id="transcript"></span></p>
+        <button type="button" id="again" class="button secondary small">Phir se bolo</button>
+      </div>
+    </section>
+
+    <section data-view="list" hidden>
+      <h2>List</h2>
+      <div id="list"></div>
+    </section>
+
+    <section data-view="orders" hidden>
+      <h2>Orders</h2>
+      <div id="orders"></div>
+    </section>
+
+    <section data-view="history" hidden>
+      <h2>History</h2>
+      <div id="history"></div>
+      <button type="button" id="reset" class="button secondary small">Reset demo</button>
+    </section>
+  </main>
+
+  <nav aria-label="Tabs">
+    <button type="button" data-tab="bolo" aria-current="page">Bolo</button>
+    <button type="button" data-tab="list">List <span id="list-count" class="count"></span></button>
+    <button type="button" data-tab="orders">Orders</button>
+    <button type="button" data-tab="history">History</button>
+  </nav>
+
+  <script src="vendor/qrcode.js"></script>
+  <script src="nlu.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

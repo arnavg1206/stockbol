@@ -1,0 +1,22 @@
+[
+  {"name":"Tamatar","hi":"टमाटर","mr":"टोमॅटो","en":"Tomato","domain":"restaurant","unit":"kg","max":40,
+   "aliases":["tamatar","tomato","tomatoes","tamato","tamater","tamaatar","tomatar","timatar","टमाटर","टोमॅटो","टोमेटो"]},
+  {"name":"Paneer","hi":"पनीर","mr":"पनीर","en":"Paneer","domain":"restaurant","unit":"kg","max":25,
+   "aliases":["paneer","panir","paner","cottage cheese","पनीर"]},
+  {"name":"Pyaaz","hi":"प्याज़","mr":"कांदा","en":"Onion","domain":"restaurant","unit":"kg","max":100,
+   "aliases":["pyaaz","pyaz","pyaj","piyaz","onion","onions","kanda","प्याज","प्याज़","कांदा"]},
+  {"name":"Aloo","hi":"आलू","mr":"बटाटा","en":"Potato","domain":"restaurant","unit":"kg","max":100,
+   "aliases":["aloo","alu","aaloo","potato","potatoes","batata","आलू","बटाटा"]},
+  {"name":"Doodh","hi":"दूध","mr":"दूध","en":"Milk","domain":"restaurant","unit":"litre","max":60,
+   "aliases":["doodh","dudh","milk","दूध"]},
+  {"name":"Chawal","hi":"चावल","mr":"तांदूळ","en":"Rice","domain":"restaurant","unit":"kg","max":100,
+   "aliases":["chawal","chaval","rice","चावल","तांदूळ"]},
+  {"name":"Atta","hi":"आटा","mr":"पीठ","en":"Flour","domain":"restaurant","unit":"kg","max":100,
+   "aliases":["atta","aata","flour","आटा"]},
+  {"name":"Tel","hi":"तेल","mr":"तेल","en":"Oil","domain":"restaurant","unit":"litre","max":50,
+   "aliases":["tel","oil","cooking oil","तेल"]},
+  {"name":"Paracetamol","hi":"पैरासिटामोल","mr":"पॅरासिटामॉल","en":"Paracetamol","domain":"clinic","unit":"strip","max":100,"needsStrength":true,
+   "aliases":["paracetamol","peracetamol","parasitamol","paracetmol","paracitamol","pcm","पैरासिटामोल","पेरासिटामोल","पॅरासिटामॉल"]},
+  {"name":"ORS","hi":"ओआरएस","mr":"ओआरएस","en":"ORS","domain":"clinic","unit":"packet","max":200,
+   "aliases":["ors","o r s","oras","electral","ओआरएस","ओ आर एस"]}
+]

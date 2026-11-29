@@ -1,0 +1,11 @@
+{
+  "name": "stockbol",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Voice-only stock list and ordering for small restaurants and clinics",
+  "scripts": {
+    "start": "node dev-server.js",
+    "test": "node --test test/api.test.js && python3 test/demo.spec.py"
+  },
+  "engines": { "node": ">=20" }
+}
