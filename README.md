@@ -1,19 +1,39 @@
 # StockBol
 
-Voice-only stock list and ordering for small restaurants and clinics. Built for the India Runs on Voice hackathon (Small Business track).
+Voice stock list and ordering for small shops, restaurants and clinics. Built for the India Runs on Voice hackathon (Small Business track).
 
-Kitchen and clinic staff speak Hindi, English or Hinglish. StockBol keeps the list, finds the cheapest supplier, takes a mock UPI or udhaar payment, and sends each supplier a WhatsApp order in their language (Hindi, Marathi or English).
+Staff speak Hindi, English or Hinglish. StockBol keeps the list, matches each item to your supplier, and prepares each supplier's order in their language (Hindi, Marathi or English). You send it with one tap: WhatsApp opens with the message typed, or the supplier's website opens with the order copied. Orders list items and quantities only. Rates and payment stay between you and the supplier, outside the app.
 
 ## Run it locally
 
 Needs Node 20.12 or later. There is no build step and nothing to install.
 
 ```bash
-cp .env.example .env     # fill in keys, or set SEND_MOCK=1
+cp .env.example .env     # fill in the keys you have
 node dev-server.js       # http://localhost:3000
 ```
 
-Without `ANTHROPIC_API_KEY`, the app uses its on-device parser, which handles the known items and common phrasings. With `SEND_MOCK=1`, orders are marked sent without calling Twilio.
+Without `ANTHROPIC_API_KEY`, the app uses its on-device parser, which handles the known items and common phrasings.
+
+## First open
+
+1. Enter your name and business name, and choose Restaurant, Clinic or Shop, then what kind.
+2. Add suppliers. For each: a name, a WhatsApp number or a website, and the language for messages.
+3. Say what the supplier sells, for example "saari sabzi aur fruits" or "atta, surf excel packet". A whole category (vegetables, fruits, dairy, grocery, medicines) covers every item in it; the app never asks you to list them. For a website supplier, **Website se padho** reads items from the site. Check the rows and save.
+
+Everything is saved in this browser, so the next open goes straight to the voice screen. The profile button on the signboard has mode, language, history and profile editing.
+
+## Accounts
+
+One phone can hold several accounts, each with its own business, suppliers, list, orders and history. **Log out** goes to the account list and keeps everything; tap an account to open it, or **Naya account** for a new one. **Account delete karo** erases only that account. There are no passwords and nothing is stored on a server, so anyone holding the phone can open any account.
+
+## Language
+
+Choose Hinglish, English, Hindi or Marathi on the first screen or from the profile button. Screens, replies and the ElevenLabs voice use it, whatever language you speak in. Orders to a supplier use that supplier's own message language. In Marathi, "हो" confirms an order as "haan" does.
+
+**Sample data se dekho** on the first screen skips setup with a demo restaurant and eight made-up suppliers.
+
+Each item goes to the supplier you added it under, so the app never asks which one. A supplier who named the item comes before one who covers its category. If two suppliers have the same item, the one you added first is used; say the other's name ("tamatar Sharma se") to switch.
 
 ## Speaking to it
 
@@ -21,48 +41,59 @@ On the phone, set [Wispr Flow](https://wisprflow.ai) up as your keyboard. Open t
 
 No Wispr? Tap **Browser mic**, which uses the browser's speech recognition (`hi-IN`). It needs HTTPS (or localhost) and a browser that supports it, such as Chrome.
 
-Replies are read aloud if the device has a Hindi voice (an English one for English replies). Otherwise they are shown as text only.
+Replies are read aloud by [ElevenLabs](https://elevenlabs.io) through `/api/speak`. It is the only voice: without `ELEVENLABS_API_KEY`, or if a request fails, replies are shown as text. Replies are cut off after 1,500 characters.
 
 ## Demo script (under 60 seconds)
 
-Use **History → Reset demo** first.
+Use a fresh account with the language set to Hinglish: profile button, **Log out**, then **Sample data se dekho**.
 
 | Say | StockBol says |
 |---|---|
 | "Add 5 kg tomato by Friday" | Tamatar 5 kg, Friday tak. Add ho gaya. |
 | "Paneer khatam ho raha hai" | Kitna chahiye? |
 | "2 kg" | Paneer 2 kg add ho gaya. |
-| "Ab list order karo" | Items, suppliers, Kul 785. UPI ya udhaar? |
-| "UPI" | Order karun? |
-| "Haan" | 2 order bhej diye. |
+| "Ab list order karo" | Tamatar from Fresh Mandi, paneer from Gupta Dairy. Order karun? |
+| "Haan" | 2 order taiyaar. Button dabakar WhatsApp se bhejiye. |
+| Tap each WhatsApp button | WhatsApp opens with the order; press send |
 | "Clinic mode" | Clinic mode on. |
 | "Paracetamol 500 mg, 10 strips add karo" | Paracetamol 500 mg, 10 strips. Sahi hai? |
 | "Haan" | Paracetamol 500 mg, 10 strips add ho gaya. |
 
-Also try: "Kya kam hai?", "Tomato abhi chahiye" then "sabse sasta" or "doosra wala", "Tamatar Sharma se", "Tomato aa gaya", "Orders dikhao".
+Also try: "Kya kam hai?", "Tomato abhi chahiye", "Tamatar Sharma se", "Tomato aa gaya", "Orders dikhao", "Suppliers dikhao".
+
+## Tracking and deleting
+
+- **Orders** shows each ordered item with **Aa gaya**. Tick items off as they arrive; the card shows how many have come, then Received.
+- Say "tamatar aa gaya" to mark every pending delivery of that item.
+- **Delete** removes a list item or a whole order, after asking. Deleting a sent order also takes its undelivered items off the list. It does not cancel the WhatsApp message already sent.
+- By voice: "tamatar hata do" deletes it from the list.
 
 ## Environment variables
 
 | Variable | Needed for | Notes |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | `/api/parse` | From the Anthropic Console |
+| `ANTHROPIC_API_KEY` | `/api/parse`, `/api/items` | From the Anthropic Console |
 | `ANTHROPIC_MODEL` | optional | Default `claude-haiku-5-5` |
-| `TWILIO_ACCOUNT_SID` | `/api/send` | Twilio Console home page |
-| `TWILIO_AUTH_TOKEN` | `/api/send` | Twilio Console home page |
-| `TWILIO_WHATSAPP_FROM` | optional | Default `whatsapp:+14155238886` (sandbox) |
-| `DEMO_SUPPLIER_NUMBER` | `/api/send` | With country code, e.g. `+9198XXXXXXXX`. Every supplier's messages go here |
-| `SEND_MOCK` | testing only | `1` pretends to send, `fail` forces an error. Leave unset in production |
+| `ELEVENLABS_API_KEY` | `/api/speak` | From ElevenLabs, with Text to Speech access |
+| `ELEVENLABS_VOICE_ID` | optional | Default `JBFqnCBsd6RMkjVDRZzb`. Pick a voice that sounds right in Hindi |
+| `ELEVENLABS_MODEL` | optional | Default `eleven_v4_turbo` (low latency, Hindi and Marathi) |
+| `DEMO_SUPPLIER_NUMBER` | sample suppliers | With country code, e.g. `+9198XXXXXXXX`. WhatsApp opens to it for suppliers that have no number of their own |
 
-## Twilio WhatsApp sandbox
+## Sending orders
 
-1. Create a Twilio account.
-2. In the Console, open **Messaging → Try it out → Send a WhatsApp message**.
-3. From the demo supplier phone, send `join <your-code>` on WhatsApp to the sandbox number shown (usually +1 415 523 8886).
-4. Wait for the confirmation reply, then put that phone's number in `DEMO_SUPPLIER_NUMBER`.
+Nothing is sent automatically, and no messaging service or paid account is needed.
 
-The sandbox only allows free-form messages for 24 hours after the phone last messaged it. **Before a demo, send any message from the demo phone to the sandbox.** If you have been inactive for a few days you may need to send the join code again.
+1. Say the order, then "haan". The order is saved as waiting.
+2. Tap **WhatsApp se bhejo** (on the Bolo screen or in Orders). WhatsApp opens to the supplier's number with the message typed.
+3. Press send in WhatsApp.
 
-If a send fails, the app shows "Message nahi gaya" and a `wa.me` button that opens WhatsApp with the order typed out.
+Tapping the button marks the order Sent. The app cannot tell whether you pressed send.
+
+## Website suppliers
+
+- **Reading items:** `/api/items` fetches the page on the server and the model picks out item names and units. Prices are ignored. It reads one page, as plain HTML. Sites that build their lists with JavaScript, need a login or block automated requests will show nothing; say the items instead. Always check the rows.
+- **Ordering:** nothing is sent automatically. After "haan", tap **Website kholo**: the order text is copied, the site opens, and the order is marked sent. The app cannot tell whether you placed it.
+- **Safety:** only public `http`/`https` addresses on the standard ports are fetched, including after redirects.
 
 ## Deploy to Vercel
 
@@ -70,24 +101,27 @@ If a send fails, the app shows "Message nahi gaya" and a `wa.me` button that ope
 npm i -g vercel                 # if you don't have it
 vercel                          # first deploy, creates the project (preview)
 vercel env add ANTHROPIC_API_KEY
-vercel env add TWILIO_ACCOUNT_SID
-vercel env add TWILIO_AUTH_TOKEN
+vercel env add ELEVENLABS_API_KEY
 vercel env add DEMO_SUPPLIER_NUMBER
 vercel --prod                   # redeploy so the variables apply
 ```
 
-After deploying, check the real services: say a sentence the on-device parser would struggle with ("bhaiya thoda sa aloo mangwa lo, paanch kilo"), then run the demo and confirm two WhatsApps arrive.
+After deploying, check the real services: say a sentence the on-device parser would struggle with ("bhaiya thoda sa aloo mangwa lo, paanch kilo"), then run the demo and check that each button opens WhatsApp with the order typed.
 
-Both API routes are open to anyone who has the URL, with no rate limit. `/api/send` can only message the demo number, but both spend your credits. Set spend limits, and remove the keys after the hackathon.
+All four API routes are open to anyone who has the URL, with no rate limit. `/api/demo` shows the demo number to anyone who asks, `/api/items` only reads public web pages, and the other routes can spend your credits. Set spend limits, and remove the keys after the hackathon.
 
 ## How it works
 
 - `app.js` owns the conversation: what is being asked, what may be saved, and when to send.
-- Short replies (haan, nahi, UPI, "doosra wala", quantities, tab and mode switches) are decided on the device by `nlu.js`.
+- `setup.js` is the first-run setup and the supplier form.
+- `i18n.js` holds the screen text in four languages; spoken replies are in `app.js`.
+- Supplier items that are not in `data/catalog.json` are added to your own item list, so you can say them by name.
+- Short replies (haan, nahi, quantities, tab and mode switches) are decided on the device by `nlu.js`.
 - Everything else goes to `/api/parse`, which gets today's date, the list and the last item mentioned, and returns structured JSON.
-- Reply sentences and all totals come from the app, not the model. The model's own words are used only to ask a question when it is unsure.
-- Only a plain "haan" or "yes" typed or spoken as the whole reply sends an order. A model result never does.
-- The list, orders, history and credit ledger live in `localStorage`.
+- Reply sentences come from the app, not the model. The model's own words are used only to ask a question when it is unsure.
+- Only a plain "haan" or "yes" ("हो" in Marathi) typed or spoken as the whole reply confirms an order. A model result never does.
+- The profile, suppliers, list, orders and history live in `localStorage`.
+- Colours and type are the tokens at the top of `styles.css`.
 
 ## Tests
 
@@ -95,10 +129,9 @@ Both API routes are open to anyone who has the URL, with no rate limit. `/api/se
 npm test
 ```
 
-`test/api.test.js` checks both functions with Anthropic and Twilio replaced by stand-ins. `test/demo.spec.py` runs the app in a mobile-sized Chromium (needs `pip install playwright` and `playwright install chromium`).
+`test/api.test.js` checks the functions and item parsing with Anthropic, ElevenLabs and websites replaced by stand-ins. `test/demo.spec.py` runs the app in a mobile-sized Chromium (needs `pip install playwright` and `playwright install chromium`).
 
 ## Limits
 
-- Payments and suppliers are mock data. The UPI QR is for show; do not scan it to pay.
-- The on-device parser only knows the items in `data/catalog.json`.
-- QR codes use [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase (MIT), in `vendor/`.
+- No rates, totals or payments: the app only sends what you need and how much of it.
+- The on-device parser knows the items in `data/catalog.json` and those you add through suppliers. It reads simple item lists; long or unusual ones work better with the model.

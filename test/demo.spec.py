@@ -1,7 +1,8 @@
-"""End-to-end run of StockBol in a mobile browser, with no API keys (on-device parser, mock sending).
+"""End-to-end run of StockBol in a mobile browser, with no API keys (on-device parser). WhatsApp is never really opened.
 
     python3 test/demo.spec.py
 """
+import base64
 import json
 import os
 import re
@@ -25,9 +26,8 @@ def check(name, condition, detail=""):
         failures.append(name)
 
 
-def server(port, mock):
-    env = dict(os.environ, PORT=str(port), SEND_MOCK=mock, ANTHROPIC_API_KEY="", DEMO_SUPPLIER_NUMBER="+910000000000",
-               TWILIO_ACCOUNT_SID="", TWILIO_AUTH_TOKEN="")
+def server(port):
+    env = dict(os.environ, PORT=str(port), ANTHROPIC_API_KEY="", ELEVENLABS_API_KEY="", DEMO_SUPPLIER_NUMBER="+910000000000")
     process = subprocess.Popen(["node", "dev-server.js"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(50):
         try:
@@ -44,9 +44,34 @@ def phone(browser, port):
     page.on("pageerror", lambda e: errors.append(str(e)))
     # A 503 from /api/parse is expected without a key.
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "503" not in m.text else None)
+    # Stand in for WhatsApp so tapping a button goes nowhere real.
+    page.context.route("https://wa.me/**", lambda r: r.fulfill(status=200, body="ok"))
     page.goto(f"http://localhost:{port}/")
-    page.wait_for_selector("#box:not([disabled])")
+    sample(page)
     return page
+
+
+def sample(page):
+    """First open shows setup; the demo starts from the sample data."""
+    page.click("text=Sample data se dekho")
+    page.wait_for_selector("#box:not([disabled])")
+
+
+def send_all(page):
+    """Tap every WhatsApp button, as the person would. Returns the addresses opened."""
+    opened = []
+    if not page.is_visible('[data-view="orders"]'):
+        page.click('[data-tab="orders"]')
+    while page.locator("#orders a.button").count():
+        link = page.locator("#orders a.button").first
+        opened.append(link.get_attribute("href"))
+        left = page.locator("#orders a.button").count()
+        with page.expect_popup() as popup:
+            link.click()
+        popup.value.close()
+        page.wait_for_function(f"document.querySelectorAll('#orders a.button').length < {left}")
+    page.click('[data-tab="bolo"]')
+    return opened
 
 
 def speak(page, text):
@@ -68,7 +93,7 @@ def expect(page, said, wanted):
 def fresh(page):
     page.evaluate("localStorage.clear()")
     page.reload()
-    page.wait_for_selector("#box:not([disabled])")
+    sample(page)
 
 
 def demo(page):
@@ -79,19 +104,26 @@ def demo(page):
     expect(page, "Paneer khatam ho raha hai", "Kitna chahiye?")
     expect(page, "2 kg", "Paneer 2 kg add ho gaya.")
     expect(page, "Ab list order karo",
-           "List mein 2 cheezein hain. Tamatar 5 kg, Fresh Mandi se, 225 rupaye. Paneer 2 kg, Gupta Dairy se, 560 rupaye. Kul 785. UPI ya udhaar?")
+           "List mein 2 cheezein hain. Tamatar 5 kg, Fresh Mandi se. Paneer 2 kg, Gupta Dairy se. Order karun?")
     page.screenshot(path=SHOTS / "1-order-list.png")
-    pay = page.locator("#actions .row").bounding_box()
-    check("UPI / Udhaar buttons visible without scrolling", pay["y"] + pay["height"] <= page.locator("nav").bounding_box()["y"], pay)
-    expect(page, "UPI", "Order karun?")
-    expect(page, "Haan", "2 order bhej diye.")
-    check("UPI QR per supplier", page.locator(".qr svg").count() == 2)
+    yes = page.locator("#actions .row").bounding_box()
+    check("Haan / Nahi buttons visible without scrolling", yes["y"] + yes["height"] <= page.locator("nav").bounding_box()["y"], yes)
+    check("nothing sent before haan", not page.evaluate("JSON.parse(localStorage.getItem('stockbol.v1')).orders.length"))
+    expect(page, "Haan", "2 order taiyaar.")
+    check("a WhatsApp button per order", page.locator("#actions a.button").count() == 2)
+    check("not marked sent before the tap", page.evaluate("JSON.parse(localStorage.getItem('stockbol.v1')).list.every(e => e.orderedQty === 0)"))
+    page.screenshot(path=SHOTS / "2-ready.png", full_page=True)
+    opened = send_all(page)
+    check("WhatsApp opens to the demo number with the order",
+          len(opened) == 2 and all(re.match(r"https://wa\.me/910000000000\?text=.+", u) for u in opened), opened)
+    messages = page.evaluate("JSON.parse(localStorage.getItem('stockbol.v1')).orders.map(o => o.message)")
+    check("messages carry no rates or payment", not re.search("₹|UPI|उधार|कुल|एकूण|Total|Payment|भुगतान|पेमेंट", " ".join(messages)), messages)
     page.screenshot(path=SHOTS / "2-sent.png", full_page=True)
     speak(page, "Orders dikhao")
     check("voice opens Orders", page.is_visible('[data-view="orders"]'))
     check("2 orders shown", page.locator("#orders .order").count() == 2)
     text = page.inner_text("#orders")
-    check("orders show Sent and UPI", text.count("Sent") == 2 and text.count("UPI") >= 2, text)
+    check("orders show Sent and no money", text.count("Sent") == 2 and "₹" not in text and "UPI" not in text, text)
     page.screenshot(path=SHOTS / "3-orders.png", full_page=True)
     page.click('[data-tab="bolo"]')
     expect(page, "Clinic mode", "Clinic mode on.")
@@ -105,7 +137,8 @@ def demo(page):
     page.click('[data-tab="list"]')
     check("List shows paracetamol", "Paracetamol 500 mg" in page.inner_text("#list"))
     page.screenshot(path=SHOTS / "5-list.png", full_page=True)
-    page.click('[data-tab="history"]')
+    page.click("#profile")
+    page.click("text=History dekho")
     check("History has actions", page.locator("#history .event").count() >= 6)
     page.screenshot(path=SHOTS / "6-history.png", full_page=True)
     page.reload()
@@ -120,7 +153,7 @@ def other_flows(page):
     expect(page, "Kya kam hai?", "List mein 1 cheez hai. Tamatar 8 kg.")
     expect(page, "asdf qwerty", "Samajh nahi aaya, phir se boliye.")
     expect(page, "...", "Samajh nahi aaya, phir se boliye.")
-    expect(page, "gobi chahiye", "Yeh kya hai? Naam dobara boliye.")
+    expect(page, "zucchini chahiye", "Yeh kya hai? Naam dobara boliye.")
     expect(page, "piaz 3 kg", "Aapne pyaaz bola?")
     expect(page, "haan", "Pyaaz 3 kg add ho gaya.")
     expect(page, "50 kg tamatar add karo", "5 kg ya 50 kg?")
@@ -131,44 +164,34 @@ def other_flows(page):
     expect(page, "kilo", "Paneer 5 kg add ho gaya.")
     expect(page, "Aloo aa gaya", "Aloo aa gaya, list se hata diya.")
     expect(page, "Aloo aa gaya", "Aloo list mein nahi hai.")
-    expect(page, "५०० ग्राम पनीर जोड़ो", "पनीर अब 5.5")
+    expect(page, "५०० ग्राम पनीर जोड़ो", "Paneer ab 5.5 kg.")  # replies stay in the chosen language
 
     fresh(page)
     speak(page, "Add 5 kg tomato")
-    expect(page, "Tomato abhi chahiye", "3 supplier mile. Kaunsa?")
-    check("3 supplier cards", page.locator(".supplier").count() == 3)
-    page.screenshot(path=SHOTS / "7-suppliers.png", full_page=True)
-    expect(page, "Sharma Traders", "Sharma Traders, tamatar 5 kg, 250 rupaye. UPI ya udhaar?")
-    expect(page, "udhaar", "Order karun?")
+    expect(page, "Tomato abhi chahiye", "Fresh Mandi, tamatar 5 kg. Order karun?")
+    expect(page, "tamatar Sharma se", "Sharma Traders se. Order karun?")
     expect(page, "theek hai", "Order karun? Haan ya nahi.")
     expect(page, "ok", "Order karun? Haan ya nahi.")
     check("nothing sent without haan", page.locator("#orders .order").count() == 0)
-    expect(page, "haan", "1 order bhej diya.")
-    check("udhaar ledger row", "Udhaar khata" in page.inner_text("#orders") and "250" in page.inner_text(".ledger"))
+    expect(page, "haan", "1 order taiyaar.")
+    send_all(page)
     expect(page, "Tomato aa gaya", "Tamatar aa gaya, list se hata diya.")
     check("order marked Received", "Received" in page.inner_text("#orders"))
 
     fresh(page)
     speak(page, "Add 5 kg tomato")
     speak(page, "Tomato abhi chahiye")
-    expect(page, "sabse sasta", "Fresh Mandi, tamatar 5 kg, 225 rupaye.")
-    expect(page, "udhaar", "Yeh udhaar nahi dete. UPI karun?")
-    expect(page, "haan", "Order karun?")
     expect(page, "cancel", "Theek hai, cancel kar diya.")
     expect(page, "haan", "Samajh nahi aaya")
     check("cancel sends nothing", page.locator("#orders .order").count() == 0)
     speak(page, "Tomato abhi chahiye")
-    expect(page, "doosra wala", "Sharma Traders, tamatar 5 kg, 250 rupaye.")
-    speak(page, "nahi")
 
     speak(page, "Add 2 kg paneer")
     speak(page, "Ab list order karo")
-    reply = expect(page, "Tamatar Sharma se", "Tamatar 5 kg, Sharma Traders se, 250 rupaye. Naya total 810.")
-    check("swap asks for payment", "UPI ya udhaar?" in reply, reply)
-    expect(page, "udhaar", "Gupta Dairy udhaar nahi dete. UPI karun?")
-    expect(page, "Paneer Shree Dairy se", "Naya total 850.")
-    expect(page, "udhaar", "Order karun?")
-    expect(page, "haan", "2 order bhej diye.")
+    expect(page, "Tamatar Sharma se", "Tamatar 5 kg, Sharma Traders se. Order karun?")
+    expect(page, "Paneer Shree Dairy se", "Paneer 2 kg, Shree Dairy se. Order karun?")
+    expect(page, "haan", "2 order taiyaar.")
+    send_all(page)
     expect(page, "list order karo", "Sab order ho chuka hai.")
 
     fresh(page)
@@ -180,13 +203,13 @@ def other_flows(page):
     expect(page, "ORS 20 packet add karo", "ORS 20 packets. Sahi hai?")
     speak(page, "haan")
     expect(page, "ORS abhi chahiye", "ORS 20 packets. Sahi hai?")
-    expect(page, "haan", "3 supplier mile. Kaunsa?")
+    expect(page, "haan", "Apollo Distributors, ORS 20 packets. Order karun?")  # no picking
 
 
 def answers(page):
     fresh(page)
     speak(page, "paneer khatam ho raha hai")
-    expect(page, "gobi do kilo", "Samajh nahi aaya")
+    expect(page, "zucchini do kilo", "Samajh nahi aaya")
     expect(page, "arre bhai do kilo daal do", "Paneer 2 kg add ho gaya.")
 
 
@@ -198,7 +221,7 @@ def model_replies(page):
 
     def model(intent, items=(), confidence=0.95, **extra):
         answer.clear()
-        answer.update(dict(intent=intent, items=list(items), confidence=confidence, reply="", supplier=None, payment=None,
+        answer.update(dict(intent=intent, items=list(items), confidence=confidence, reply="", supplier=None,
                            tab=None, mode=None, clarify=None), **extra)
 
     def one(name, qty=None, unit=None, strength=None):
@@ -210,35 +233,319 @@ def model_replies(page):
     check("low confidence saves nothing", page.evaluate(stored) == 0)
     model("add", [one("Tamatar")], 0.6, clarify={"type": "qty", "options": ["5", "50"]})
     expect(page, "paach kilo tamatar", "5 kg ya 50 kg?")
-    model("add", [one("gobi", 2, "kg")])
-    expect(page, "gobi do kilo", "Yeh kya hai?")
+    model("add", [one("zucchini", 2, "kg")])
+    expect(page, "zucchini do kilo", "Yeh kya hai?")
     model("add", [one("tomato", 5, "kg")])
     expect(page, "tamatar paanch kilo daal dena", "Tamatar 5 kg add ho gaya.")
     model("order_list")
     speak(page, "sab mangwa lo bhai")
-    expect(page, "UPI", "Order karun?")
+    check("model order list asks before sending", "Order karun?" in page.inner_text("#reply"))
     model("confirm")
     expect(page, "theek lag raha hai bhejna chahiye", "Haan ya nahi")
     check("model confirm never sends", page.locator("#orders .order").count() == 0)
     page.unroute("**/api/parse")
 
 
-def failed_send(page):
-    speak(page, "Add 5 kg tomato")
-    speak(page, "list order karo")
-    speak(page, "UPI")
-    expect(page, "haan", "Message nahi gaya.")
-    link = page.locator("#actions a.button").first
-    check("wa.me backup link", re.match(r"https://wa\.me/910000000000\?text=", link.get_attribute("href") or "") is not None,
-          link.get_attribute("href"))
-    check("failed order shows Nahi gaya", "Nahi gaya" in page.inner_text("#orders .order") if page.is_visible("#orders") else
-          "Nahi gaya" in page.evaluate("document.getElementById('orders').textContent"))
-    check("failed order not marked ordered", page.evaluate("JSON.parse(localStorage.getItem('stockbol.v1')).list[0].orderedQty") == 0)
-    page.screenshot(path=SHOTS / "8-failed.png", full_page=True)
+STORE = "JSON.parse(localStorage.getItem('stockbol.v1'))"
+
+
+def shot(page, name):
+    page.wait_for_timeout(300)
+    page.screenshot(path=SHOTS / f"{name}.png", full_page=True)
+
+
+def small_targets(page):
+    """Visible controls smaller than a comfortable 44px tap."""
+    return page.evaluate("""() => [...document.querySelectorAll('button, input, select, textarea, a.button')]
+        .map(n => [n.textContent.trim() || n.getAttribute('aria-label') || n.id, n.getBoundingClientRect()])
+        .filter(([, r]) => r.width && (r.height < 43.5 || r.width < 43.5)).map(([n, r]) => `${n} ${r.width}x${r.height}`)""")
+
+
+def dictate(page, text, rows):
+    page.fill("#s-box", text)
+    page.wait_for_function(f"document.querySelectorAll('.item-row').length === {rows}", timeout=15000)
+
+
+def onboarding(page):
+    page.evaluate("localStorage.clear()")
+    page.reload()
+    page.wait_for_selector("text=Shuru karo")
+    check("setup hides the tabs", not page.is_visible("nav"))
+    shot(page, "s1-welcome")
+    page.click("text=Shuru karo")
+    page.click("button:text-is('Aage')")
+    check("empty name is not accepted", page.is_visible(".form-error"))
+    page.fill("#setup-input", "Meena.")
+    shot(page, "s2-name")
+    page.keyboard.press("Enter")
+    page.fill("#setup-input", "Meena Kirana")
+    page.click("button:text-is('Aage')")
+    shot(page, "s3-type")
+    page.click(".tiles button[data-value='shop']")
+    page.click(".chips button[data-value='Kirana']")
+    page.fill("#setup-sells", "atta, chawal, sabun")
+    shot(page, "s4-kind")
+    page.click("button:text-is('Aage')")
+    page.reload()
+    page.wait_for_selector("text=Aapke supplier")
+    check("setup resumes after a reload", True)
+
+    # a WhatsApp supplier, items by voice
+    page.click("text=Supplier jodo")
+    page.fill("#s-name", "Gopal Traders")
+    page.click("text=Supplier save karo")
+    check("number is required", "WhatsApp number" in page.inner_text("#s-error"))
+    page.fill("#s-whatsapp", "98765 43210")
+    dictate(page, "atta kilo, surf excel packet", 2)
+    check("box clears after dictation", page.input_value("#s-box") == "")
+    check("no rate or payment fields", not re.search("daam|₹|UPI|Udhaar", page.inner_text(".form")) and not page.locator(".form input[type=number]").count())
+    check("no small tap targets in the form", not small_targets(page), small_targets(page))
+    shot(page, "s5-supplier")
+    page.click("text=Supplier save karo")
+
+    # a website supplier, items read from the site
+    page.click("text=Supplier jodo")
+    page.fill("#s-name", "Metro Online")
+    page.click(".segment button[data-value='website']")
+    page.fill("#s-website", "metro.example.com")
+    asked = []
+
+    def site(route):
+        asked.append(json.loads(route.request.post_data))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(
+            {"items": [{"name": "Sabun", "unit": "piece"}, {"name": "Biscuit", "unit": "packet"}]}))
+
+    page.route("**/api/items", site)
+    page.click("text=Website se padho")
+    page.wait_for_function("document.querySelectorAll('.item-row').length === 2")
+    page.unroute("**/api/items")
+    check("website address sent", asked == [{"url": "https://metro.example.com/"}], asked)
+    page.click("[aria-label='Biscuit hatao']")
+    page.click("text=Supplier save karo")
+    check("both suppliers listed", page.locator(".step .card").count() == 2)
+    shot(page, "s6-suppliers")
+    page.click("text=Ho gaya")
+    shot(page, "s7-done")
+    page.click("text=Shuru karein")
+    page.wait_for_selector("#box:not([disabled])")
+    page.reload()
+    page.wait_for_selector("#box:not([disabled])")
+    check("board shows the business name", page.inner_text("#board-name") == "Meena Kirana")
+    saved = page.evaluate(STORE)
+    check("profile remembered", saved["profile"] == {"name": "Meena", "business": "Meena Kirana", "type": "shop", "kind": "Kirana", "sells": "atta, chawal, sabun"}, saved["profile"])
+    check("suppliers remembered", [s["name"] for s in saved["suppliers"]] == ["Gopal Traders", "Metro Online"])
+    check("number saved with country code", saved["suppliers"][0]["contact"]["whatsapp"] == "919876543210")
+    shot(page, "s8-bolo")
+
+    # use what was set up
+    expect(page, "Add 2 surf excel", "Surf Excel 2 packets add ho gaya.")
+    expect(page, "sabun 4 piece add karo", "Sabun 4 pieces add ho gaya.")
+    expect(page, "list order karo", "Surf Excel 2 packets, Gopal Traders se. Sabun 4 pieces, Metro Online se. Order karun?")
+    expect(page, "Gopal se sabun", "yeh nahi bechte")
+    expect(page, "cancel", "cancel")
+    page.click('[data-tab="suppliers"]')
+    page.locator("#suppliers .supplier-card").first.locator("text=Badlo").click()
+    check("edit form is filled", page.input_value("#s-name") == "Gopal Traders" and page.locator(".item-row").count() == 2)
+    page.locator("[aria-label='Atta ki unit']").select_option("packet")
+    page.click("text=Supplier save karo")
+    check("new unit saved", "Atta (packet)" in page.inner_text("#suppliers"))
+    page.click('[data-tab="bolo"]')
+    expect(page, "list order karo", "Order karun?")
+    check("nothing sent before haan", not page.evaluate(STORE)["orders"])
+    expect(page, "haan", "1 order taiyaar. Button dabakar WhatsApp se bhejiye. 1 order website pe karna hai.")
+    chat = page.locator("#actions a.button", has_text="Gopal")
+    check("WhatsApp button uses the supplier's number", chat.get_attribute("href").startswith("https://wa.me/919876543210?text="), chat.get_attribute("href"))
+    link = page.locator("#actions a.button", has_text="Metro")
+    check("website button offered", link.count() == 1 and link.get_attribute("href") == "https://metro.example.com/", link.count())
+    shot(page, "s9-website-order")
+    listed = {e["name"]: e["orderedQty"] for e in page.evaluate(STORE)["list"]}
+    check("nothing marked ordered before its button is tapped", listed == {"Surf Excel": 0, "Sabun": 0}, listed)
+    page.context.route("https://metro.example.com/**", lambda r: r.fulfill(status=200, body="ok"))
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    with page.expect_popup() as popup:
+        link.click()
+    popup.value.close()
+    page.wait_for_timeout(300)
+    check("order text copied", "Metro Online" in page.evaluate("navigator.clipboard.readText()"))
+    with page.expect_popup() as popup:
+        chat.click()
+    popup.value.close()
+    page.wait_for_function(STORE + ".orders.every(o => o.status === 'sent')")
+    check("order text copied", "Metro Online" in page.evaluate("navigator.clipboard.readText()"))
+
+    # suppliers tab and profile
+    speak(page, "suppliers dikhao")
+    check("voice opens Suppliers", page.is_visible('[data-view="suppliers"]'))
+    check("saved contacts shown", "+919876543210" in page.inner_text("#suppliers"))
+    shot(page, "t1-suppliers")
+    page.once("dialog", lambda d: d.accept())
+    page.locator("#suppliers .supplier-card").nth(1).locator("text=Hatao").click()
+    check("supplier removed", page.locator("#suppliers .supplier-card").count() == 1)
+    page.click('[data-tab="orders"]')
+    check("old orders still show", page.locator("#orders .order").count() == 2)
+    page.click("#profile")
+    shot(page, "t2-profile")
+    check("profile sheet shows the owner", "Meena, Shop, Kirana" in page.inner_text("#sheet"))
+    page.click("text=Profile badlo")
+    page.fill("#setup-input", "Meena Devi")
+    page.keyboard.press("Enter")
+    page.fill("#setup-input", "Meena General Store")
+    page.keyboard.press("Enter")
+    page.click(".tiles button[data-value='shop']")
+    page.click("button:text-is('Aage')")
+    page.wait_for_selector("#box:not([disabled])")
+    saved = page.evaluate(STORE)
+    check("profile edit keeps data", page.inner_text("#board-name") == "Meena General Store" and len(saved["suppliers"]) == 1 and len(saved["orders"]) == 2)
+    check("no small tap targets on Bolo", not small_targets(page), small_targets(page))
+    page.click("#profile")
+    page.click("#sheet >> text=Log out")
+    page.wait_for_selector("text=Apna account chuniye")
+    check("log out keeps the account", page.evaluate(STORE)["profile"]["business"] == "Meena General Store")
+    shot(page, "a1-choose")
+
+    # a second, separate account
+    page.click("text=Sample data se dekho")
+    page.wait_for_selector("#box:not([disabled])")
+    check("second account starts empty", page.inner_text("#board-name") == "Demo Rasoi" and page.locator("#orders .order").count() == 0)
+    expect(page, "Add 3 kg onion", "Pyaaz 3 kg add ho gaya.")
+    page.click("#profile")
+    shot(page, "a2-sheet")
+    page.click("#sheet >> text=Meena General Store")
+    page.wait_for_function("document.getElementById('board-name').textContent === 'Meena General Store'")
+    check("switching shows that account's data", page.locator("#orders .order").count() == 2 and "Pyaaz" not in page.evaluate("document.getElementById('list').textContent"))
+    page.click("#profile")
+    page.once("dialog", lambda d: d.accept())
+    page.click("text=Account delete karo")
+    page.wait_for_selector("text=Apna account chuniye")
+    check("delete erases only that account", page.evaluate("localStorage.getItem('stockbol.v1')") is None and page.locator("button.account").count() == 1)
+    page.click("button.account")
+    page.wait_for_selector("#box:not([disabled])")
+    check("the other account survives", page.inner_text("#board-name") == "Demo Rasoi" and "Pyaaz" in page.evaluate("document.getElementById('list').textContent"))
+
+
+def voice_out(page):
+    """Replies are sent to /api/speak and the returned audio is played."""
+    asked = []
+
+    def audio(route):
+        asked.append(json.loads(route.request.post_data))
+        route.fulfill(status=200, content_type="audio/wav", body=base64.b64decode(
+            "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="))
+
+    page.route("**/api/speak", audio)
+    fresh(page)
+    with page.expect_response("**/api/speak"):
+        speak(page, "Add 5 kg tomato")
+    check("reply sent to be spoken", asked == [{"text": "Tamatar 5 kg add ho gaya.", "lang": "hinglish"}], asked)
+    page.unroute("**/api/speak")
+
+
+def categories(page):
+    """"All the vegetables and fruits" covers every item in both, with nothing more to answer."""
+    page.evaluate("localStorage.clear()")
+    page.reload()
+    page.click("text=Shuru karo")
+    page.fill("#setup-input", "Meena")
+    page.keyboard.press("Enter")
+    page.fill("#setup-input", "Meena Cafe")
+    page.keyboard.press("Enter")
+    page.click(".tiles button[data-value='restaurant']")
+    page.click("button:text-is('Aage')")
+    page.click("text=Supplier jodo")
+    page.fill("#s-name", "Raju Mandi")
+    page.fill("#s-whatsapp", "98765 43210")
+    page.fill("#s-box", "supplier has all the vegetables and fruits")
+    page.wait_for_function("document.querySelectorAll('.chips button[aria-pressed=true]').length === 2", timeout=15000)
+    check("no item rows to confirm", page.locator(".item-row").count() == 0 and not page.is_visible("#s-error"))
+    shot(page, "s10-categories")
+    page.click("text=Supplier save karo")
+    check("supplier card shows the categories", "Saari sabzi, Saare phal" in page.inner_text(".step .card"))
+    page.click("text=Ho gaya")
+    page.click("text=Shuru karein")
+    page.wait_for_selector("#box:not([disabled])")
+    expect(page, "add 2 kg cucumber", "Kheera 2 kg add ho gaya.")
+    expect(page, "apple 3 kg add karo", "Seb 3 kg add ho gaya.")
+    expect(page, "paneer 1 kg add karo", "Paneer 1 kg add ho gaya.")
+
+    # a name the app has never heard, placed in a category by the model
+    page.route("**/api/parse", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(
+        {"intent": "add", "confidence": 0.95, "reply": "", "supplier": None, "tab": None, "mode": None, "clarify": None, "items": [
+            {"name": "dragon fruit", "qty": 4, "unit": "piece", "strength": None, "needed_by": None, "category": "fruits"}]})))
+    expect(page, "dragon fruit chaar piece mangwana hai", "Dragon fruit 4 pieces add ho gaya.")
+    page.unroute("**/api/parse")
+    reply = expect(page, "list order karo", "Order karun?")
+    check("category supplier gets vegetables and fruit", all(f"{n}" in reply for n in ["Kheera 2 kg, Raju Mandi se", "Seb 3 kg, Raju Mandi se", "Dragon fruit 4 pieces, Raju Mandi se"]), reply)
+    check("nobody sells paneer", "Paneer ke liye supplier nahi mila." in reply, reply)
+
+
+def tracking(page):
+    """Tick off deliveries and delete items and orders, by tap and by voice."""
+    fresh(page)
+    for said in ["Add 5 kg tomato", "Add 3 kg onion", "Add 2 kg paneer", "list order karo", "haan"]:
+        speak(page, said)
+    send_all(page)
+    page.click('[data-tab="orders"]')
+    mandi = page.locator("#orders .order", has_text="Fresh Mandi")
+    mandi.locator("button:text-is('Aa gaya')").first.click()
+    check("partial delivery counted", "1/2 aaya" in mandi.inner_text(), mandi.inner_text())
+    names = [e["name"] for e in page.evaluate(STORE)["list"]]
+    check("arrived item leaves the list", len(names) == 2, names)
+    check("no small tap targets on Orders", not small_targets(page), small_targets(page))
+    shot(page, "t3-tracking")
+    mandi.locator("button:text-is('Aa gaya')").click()
+    check("order received once all items come", "Received" in mandi.inner_text(), mandi.inner_text())
+    page.once("dialog", lambda d: d.dismiss())
+    page.locator("#orders .order", has_text="Gupta Dairy").locator("text=Delete").click()
+    check("delete asks first", page.locator("#orders .order").count() == 2)
+    page.once("dialog", lambda d: d.accept())
+    page.locator("#orders .order", has_text="Gupta Dairy").locator("text=Delete").click()
+    saved = page.evaluate(STORE)
+    check("deleted order takes its items off the list", len(saved["orders"]) == 1 and saved["list"] == [], saved["list"])
+
+    page.click('[data-tab="bolo"]')
+    speak(page, "Add 4 kg potato")
+    speak(page, "Add 1 kg tomato")
+    expect(page, "aloo hata do", "Aloo list se delete kar diya.")
+    page.click('[data-tab="list"]')
+    shot(page, "t4-list")
+    check("no small tap targets on List", not small_targets(page), small_targets(page))
+    page.once("dialog", lambda d: d.accept())
+    page.locator("#list .card").locator("text=Delete").click()
+    check("list item deleted by tap", page.evaluate(STORE)["list"] == [])
+
+
+def languages(page):
+    """Screens, replies and the spoken language follow the chosen language, whatever is typed."""
+    page.evaluate("localStorage.clear()")
+    page.reload()
+    page.click(".languages button[data-value='mr']")
+    page.wait_for_selector("text=नमुना डेटाने पहा")
+    shot(page, "l1-welcome-mr")
+    page.click("text=नमुना डेटाने पहा")
+    page.wait_for_selector("#box:not([disabled])")
+    check("page text translated", page.inner_text('[data-tab="orders"]') == "ऑर्डर" and page.get_attribute("#box", "placeholder") == "टॅप करा, Wispr ने बोला")
+    expect(page, "Add 5 kg tomato", "टोमॅटो 5 किलो ॲड झालं.")
+    expect(page, "list order karo", "ऑर्डर करू?")
+    shot(page, "l2-order-mr")
+    check("Marathi yes and no buttons", page.locator("#actions .row button").all_inner_texts() == ["हो", "नाही"])
+    expect(page, "हो", "1 ऑर्डर तयार.")
+    send_all(page)
+    for tab in ["list", "orders", "suppliers"]:
+        page.click(f'[data-tab="{tab}"]')
+        check(f"no small tap targets, {tab} (mr)", not small_targets(page), small_targets(page))
+        shot(page, f"l3-{tab}-mr")
+    for code, orders, reply in [("en", "Orders", "Onion 2 kg added."), ("hi", "ऑर्डर", "प्याज़ 2 किलो")]:
+        page.click("#profile")
+        page.click(f"[data-language='{code}']")
+        page.wait_for_selector("#box:not([disabled])")
+        check(f"{code} screens", page.inner_text('[data-tab="orders"]') == orders)
+        expect(page, "pyaaz 2 kg add karo" if code == "en" else "aloo 1 kg add karo", reply if code == "en" else "आलू 1 किलो ऐड हो गया।")
+    page.click("#profile")
+    shot(page, "l4-sheet-hi")
 
 
 SHOTS.mkdir(parents=True, exist_ok=True)
-good, bad = server(3411, "1"), server(3412, "fail")
+good = server(3411)
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -247,11 +554,14 @@ try:
         other_flows(page)
         answers(page)
         model_replies(page)
-        failed_send(phone(browser, 3412))
+        voice_out(phone(browser, 3411))
+        onboarding(page)
+        languages(phone(browser, 3411))
+        tracking(phone(browser, 3411))
+        categories(phone(browser, 3411))
         browser.close()
 finally:
     good.kill()
-    bad.kill()
 
 check("no browser errors", not errors, errors)
 print(f"\n{len(failures)} failed")

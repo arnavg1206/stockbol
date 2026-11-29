@@ -7,8 +7,8 @@ const root = __dirname;
 if (fs.existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.env'));
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
-const PUBLIC = new Set(['/index.html', '/styles.css', '/app.js', '/nlu.js', '/vendor/qrcode.js', '/data/catalog.json', '/data/suppliers.json']);
-const API = { '/api/parse': require('./api/parse'), '/api/send': require('./api/send') };
+const PUBLIC = new Set(['/index.html', '/styles.css', '/app.js', '/nlu.js', '/setup.js', '/i18n.js', '/data/catalog.json', '/data/suppliers.json']);
+const API = { '/api/parse': require('./api/parse'), '/api/items': require('./api/items'), '/api/demo': require('./api/demo'), '/api/speak': require('./api/speak') };
 
 http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');

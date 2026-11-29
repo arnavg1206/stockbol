@@ -32,7 +32,7 @@
     sau: 100, hundred: 100, aadha: 0.5, adha: 0.5, half: 0.5, dedh: 1.5, dhai: 2.5, paav: 0.25,
     'एक': 1, 'दो': 2, 'तीन': 3, 'चार': 4, 'पांच': 5, 'पाँच': 5, 'छह': 6, 'छः': 6, 'सात': 7,
     'आठ': 8, 'नौ': 9, 'दस': 10, 'ग्यारह': 11, 'बारह': 12, 'पंद्रह': 15, 'बीस': 20,
-    'पच्चीस': 25, 'तीस': 30, 'चालीस': 40, 'पचास': 50, 'सौ': 100, 'आधा': 0.5, 'डेढ़': 1.5,
+    'पच्चीस': 25, 'तीस': 30, 'चालीस': 40, 'पचास': 50, 'साठ': 60, 'सत्तर': 70, 'अस्सी': 80, 'नब्बे': 90, 'सौ': 100, 'आधा': 0.5, 'डेढ़': 1.5,
     'ढाई': 2.5, 'पाव': 0.25,
   };
   // Mishearings that sit between "paanch" (5) and "pachaas" (50).
@@ -70,6 +70,7 @@
   const STOP = new Set(('add karo kar do order list chahiye khatam ho raha rahi hai gaya gayi aa mil kam kya abhi aur and by tak ' +
     'friday monday tuesday sunday today tomorrow kal aaj parso please likho dikhao mode clinic restaurant se ka ki ke ko mein me ' +
     'the is it to of for need we i low running out received delivered phir bolo nahi haan upi udhaar cancel sabse sasta wala ' +
+    'hatao hata delete remove nikalo nikal sabzi sabji vegetable vegetables fruit fruits phal cheez cheezein andar mangwa manga mangva mangta mangte ' +
     'orders history strip strips packet kilo mangao mangwao bhejo lao rupaye total today what show open all sab bhi thoda aur ' +
     'doosra dusra pehla teesra traders dairy veg fresh mandi sharma patil gupta shree apollo medplus jain pharma stock').split(' '));
 
@@ -79,7 +80,7 @@
     const found = [];
     for (let i = 0; i < words.length; i++) {
       let hit = null;
-      for (let len = 3; len >= 1 && !hit; len--) {
+      for (let len = Math.min(5, words.length - i); len >= 1 && !hit; len--) {
         const phrase = words.slice(i, i + len).join(' ');
         const item = catalog.find((c) => c.aliases.some((a) => norm(a) === phrase));
         if (item) hit = { item, exact: true, start: i, end: i + len };
@@ -87,7 +88,8 @@
       const w = words[i];
       if (!hit && w.length >= 4 && !STOP.has(w) && !(w in NUMBERS) && !unitOf(w)) {
         let best = null;
-        for (const item of catalog) {
+        // Only the core items are guessed from near-misses: with many items, ordinary words start matching.
+        for (const item of catalog.filter((c) => c.fuzzy !== false)) {
           for (const alias of item.aliases) {
             const a = norm(alias);
             if (a.length < 4 || a.includes(' ')) continue;
@@ -172,20 +174,15 @@
 
   /* ---- short replies, decided without the model ---- */
   const YES = ['haan', 'ha', 'haa', 'han', 'haanji', 'haan ji', 'ha ji', 'yes', 'yes please', 'haan haan', 'haan kar do', 'haan karo', 'yes order', 'haan sahi hai', 'sahi hai', 'haan bhej do', 'हां', 'हाँ', 'हा', 'हाँ जी', 'हां जी', 'हाँ कर दो', 'सही है'];
-  const NO = ['nahi', 'nahin', 'nai', 'no', 'cancel', 'mat', 'ruko', 'rehne do', 'stop', 'band karo', 'galat', 'नहीं', 'नही', 'मत', 'कैंसल', 'रहने दो', 'रुको', 'गलत'];
+  const NO = ['nahi', 'nahin', 'nai', 'no', 'cancel', 'mat', 'ruko', 'rehne do', 'stop', 'band karo', 'galat', 'नहीं', 'नही', 'नाही', 'नको', 'nako', 'मत', 'कैंसल', 'रहने दो', 'रुको', 'गलत'];
+  // "ho" is a yes only in Marathi; in Hindi it is an ordinary word.
+  const YES_MR = ['हो', 'होय', 'ho', 'hoy', 'हो पाठवा', 'हो करा'];
   // Strict on purpose: only a whole utterance that is a yes counts. Any "no" word wins.
-  function yesNo(text) {
+  function yesNo(text, lang) {
     const t = norm(text).replace(/,/g, '').replace(/\s+/g, ' ');
     // "tamatar nahi hai" reports a shortage; it is not a "no".
     if (has(t, NO) && !has(t, ['nahi hai', 'नहीं है']) && t.split(' ').length <= 5) return 'no';
-    return YES.map(norm).includes(t) ? 'yes' : null;
-  }
-
-  function payment(text) {
-    const t = norm(text);
-    const upi = has(t, ['upi', 'u p i', 'gpay', 'phonepe', 'paytm', 'online', 'यूपीआई', 'यू पी आई']);
-    const credit = has(t, ['udhaar', 'udhar', 'udaar', 'credit', 'khata', 'khate', 'उधार', 'क्रेडिट', 'खाता', 'खाते']);
-    return upi === credit ? null : upi ? 'upi' : 'udhaar';
+    return YES.concat(lang === 'mr' ? YES_MR : []).map(norm).includes(t) ? 'yes' : null;
   }
 
   function mode(text) {
@@ -193,16 +190,18 @@
     if (t.split(' ').length > 5 || /\d/.test(t)) return null;
     if (has(t, ['clinic', 'klinik', 'clinik', 'क्लिनिक'])) return 'clinic';
     if (has(t, ['restaurant', 'restraunt', 'resturant', 'hotel', 'kitchen', 'रेस्टोरेंट', 'होटल', 'किचन'])) return 'restaurant';
+    // "dukaan" alone is an ordinary word, so the shop needs "mode" said with it.
+    if (has(t, ['mode', 'मोड']) && has(t, ['shop', 'dukaan', 'dukan', 'दुकान', 'शॉप'])) return 'shop';
     return null;
   }
 
-  const SHOW = ['dikhao', 'dikha do', 'dikha', 'kholo', 'show', 'open', 'tab', 'page', 'screen', 'पे जाओ', 'pe jao', 'दिखाओ', 'खोलो'];
+  const SHOW = ['दाखवा', 'उघडा', 'dakhva', 'dikhao', 'dikha do', 'dikha', 'kholo', 'show', 'open', 'tab', 'page', 'screen', 'पे जाओ', 'pe jao', 'दिखाओ', 'खोलो'];
   function tab(text) {
     const t = norm(text);
     if (t.split(' ').length > 5) return null;
     const names = {
-      orders: ['orders', 'order', 'ऑर्डर', 'आर्डर'], list: ['list', 'लिस्ट', 'सूची'],
-      history: ['history', 'हिस्ट्री', 'इतिहास'], bolo: ['bolo', 'home', 'mic', 'बोलो', 'होम'],
+      orders: ['orders', 'order', 'ऑर्डर', 'आर्डर'], list: ['list', 'लिस्ट', 'सूची', 'यादी'],
+      history: ['history', 'हिस्ट्री', 'इतिहास'], suppliers: ['suppliers', 'supplier', 'सप्लायर', 'पुरवठादार'], bolo: ['bolo', 'home', 'mic', 'बोलो', 'होम'],
     };
     const key = Object.keys(names).find((k) => has(t, names[k]));
     if (!key) return null;
@@ -215,34 +214,10 @@
     return suppliers.find((s) => has(t, [s.name, ...s.aliases])) || null;
   }
 
-  /* "sabse sasta" -> 'cheapest', "doosra wala" -> 1 */
-  function pickRank(text) {
-    const t = norm(text);
-    if (has(t, ['sasta', 'sabse sasta', 'sasta wala', 'cheapest', 'cheap', 'सस्ता'])) return 'cheapest';
-    const ranks = [
-      ['pehla', 'pahla', 'pehle', 'first', '1st', 'number one', 'पहला', 'पहले'],
-      ['doosra', 'dusra', 'dusara', 'doosre', 'second', '2nd', 'number two', 'दूसरा', 'दूसरे'],
-      ['teesra', 'tisra', 'teesre', 'third', '3rd', 'number three', 'तीसरा', 'तीसरे'],
-    ];
-    const i = ranks.findIndex((r) => has(t, r));
-    return i >= 0 ? i : null;
-  }
-
-  const HINDI = ('hai hain karo kar kya chahiye khatam raha rahi gaya gayi abhi tak aur mein se ka ki ke ko nahi haan udhaar dikhao ' +
-    'bolo mangao bhejo kitna kam wala sasta aaj kal parso likho do lao tamatar pyaaz aloo doodh chawal').split(' ');
-  const ENGLISH = ['what', 'please', 'i need', 'we need', 'we are', 'show me', 'is there', 'running low', 'running out', 'has arrived', 'have arrived', 'can you', 'which'];
-  /* null means "no signal": keep the previous language. */
-  function detectLang(text) {
-    if (/[ऄ-ह]/.test(text)) return 'hi';
-    const t = norm(text);
-    if (has(t, HINDI)) return 'hinglish';
-    return has(t, ENGLISH) ? 'en' : null;
-  }
-
   /* Fallback when /api/parse is unavailable. Returns the same shape as the API. */
   function parseLocal(text, catalog, suppliers, today) {
     const t = norm(text);
-    const out = { intent: 'unclear', items: [], confidence: 0, reply: '', supplier: null, payment: null, tab: null, mode: null, clarify: null };
+    const out = { intent: 'unclear', items: [], confidence: 0, reply: '', supplier: null, tab: null, mode: null, clarify: null };
     const done = (intent, extra) => Object.assign(out, { intent, confidence: 0.9 }, extra);
     if (!t) return out;
 
@@ -259,7 +234,13 @@
       if (k >= 0) return found[i].end + k;
       return numberFirst ? found[i].end : next.start;
     });
-    const segments = found.map((f, i) => words.slice(i ? cuts[i - 1] : 0, i < cuts.length ? cuts[i] : words.length).join(' '));
+    // The item's own words are masked, so a number in a name ("Maggi 70 g") is not read as a quantity.
+    const segments = found.map((f, i) => {
+      const from = i ? cuts[i - 1] : 0;
+      const to = i < cuts.length ? cuts[i] : words.length;
+      return [...words.slice(from, f.start), 'item', ...words.slice(f.end, to)].join(' ') +
+        (parseAmount(words.slice(f.start, f.end).join(' ')).strength ? ` ${parseAmount(words.slice(f.start, f.end).join(' ')).strength}` : '');
+    });
     const items = found.map((f, i) => {
       const a = parseAmount(segments[i]);
       return { name: f.item.name, qty: a.qty, unit: a.unit, strength: a.strength, needed_by: parseDate(text, today), exact: f.exact, options: a.options };
@@ -275,14 +256,15 @@
       return out;
     };
 
-    if (items.length && has(t, ['aa gaya', 'aa gya', 'aagaya', 'aa gayi', 'aa gaye', 'mil gaya', 'mil gayi', 'pahunch gaya', 'received', 'delivered', 'arrived', 'आ गया', 'आ गई', 'आ गए', 'मिल गया'])) return finish('received');
+    if (items.length && has(t, ['hatao', 'hata do', 'hata dijiye', 'delete', 'remove', 'nikal do', 'nikalo', 'हटाओ', 'हटा दो', 'डिलीट', 'काढून टाका', 'काढा', 'हटवा'])) return finish('remove');
+    if (items.length && has(t, ['aa gaya', 'aa gya', 'aagaya', 'aa gayi', 'aa gaye', 'mil gaya', 'mil gayi', 'pahunch gaya', 'received', 'delivered', 'arrived', 'आ गया', 'आ गई', 'आ गए', 'मिल गया', 'आला', 'आली', 'मिळाला', 'मिळाली', 'पोहोचला'])) return finish('received');
     if (items.length && supplier && !orderWord && items.every((it) => it.qty === null)) return finish('swap_supplier', { supplier: supplier.name });
-    if (!items.length && (has(t, ['kya kam', 'kya kya', 'kya chahiye', 'kya khatam', 'list sunao', 'list padho', 'list batao', 'what is low', 'whats low', 'what s low', 'running low', 'क्या कम', 'क्या चाहिए', 'लिस्ट सुनाओ']))) return done('list');
-    if (!items.length && orderWord && has(t, ['list', 'sab', 'saara', 'sara', 'all', 'everything', 'लिस्ट', 'सब'])) return done('order_list');
+    if (!items.length && (has(t, ['kya kam', 'kya kya', 'kya chahiye', 'kya khatam', 'list sunao', 'list padho', 'list batao', 'what is low', 'whats low', 'what s low', 'running low', 'क्या कम', 'क्या चाहिए', 'लिस्ट सुनाओ', 'काय कमी', 'काय हवं', 'यादी वाचा']))) return done('list');
+    if (!items.length && orderWord && has(t, ['list', 'sab', 'saara', 'sara', 'all', 'everything', 'लिस्ट', 'सब', 'यादी', 'सगळं'])) return done('order_list');
     if (items.length) {
       const now = has(t, ['abhi', 'turant', 'urgent', 'now', 'अभी', 'तुरंत']);
       if ((now && has(t, ['chahiye', 'need', 'चाहिए'])) || orderWord) return finish('order_one', { supplier: supplier ? supplier.name : null });
-      const addWord = has(t, ['add', 'jodo', 'daalo', 'dalo', 'likho', 'likh lo', 'khatam', 'kam', 'nahi hai', 'नहीं है', 'chahiye', 'need', 'low', 'finished', 'lana', 'lao', 'le aana', 'जोड़ो', 'डालो', 'लिखो', 'खत्म', 'ख़त्म', 'कम', 'चाहिए']);
+      const addWord = has(t, ['add', 'jodo', 'daalo', 'dalo', 'likho', 'likh lo', 'khatam', 'kam', 'nahi hai', 'नहीं है', 'chahiye', 'need', 'low', 'finished', 'lana', 'lao', 'le aana', 'जोड़ो', 'डालो', 'लिखो', 'खत्म', 'ख़त्म', 'कम', 'चाहिए', 'टाका', 'पाहिजे', 'हवे', 'हवं', 'संपला', 'संपले']);
       if (addWord || items.some((it) => it.qty !== null || it.options)) return finish('add');
       if (unsure) return finish('add');
       return out;
@@ -293,7 +275,134 @@
     return out;
   }
 
-  const api = { norm, has, distance, unitOf, findItems, matchItem, parseAmount, isBareAmount, parseDate, isoDate, yesNo, payment, mode, tab, matchSupplier, pickRank, detectLang, parseLocal };
+  /* ---- a supplier's items, spoken: "tamatar, pyaaz, surf excel packet". Any price said is dropped. ---- */
+  const CURRENCY = ['rupaye', 'rupaya', 'rupees', 'rupee', 'rupay', 'rupye', 'rs', 'inr', 'रुपये', 'रुपए', 'रुपया'];
+  const NOISE = ('ka ke ki ko per prati har hai hain milta milti milte bechte bechta bhi price daam dam bhav rate mein me sirf bas se ' +
+    'का के की है हैं में भाव दाम प्रति').split(' ').concat(CURRENCY);
+  const STRENGTH = /(\d+(?:\.\d+)?) ?(mg|mcg|ml|एमजी|मिलीग्राम)(?![a-z])/;
+  const numberValue = (w) => (/^\d+(\.\d+)?$/.test(w) ? Number(w) : w in NUMBERS ? NUMBERS[w] : null);
+  // Capital first letters, leaving units alone: "Maggi 70 g".
+  const titleCase = (name) => name.split(' ').map((w) => (unitOf(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+
+  /* The known item that is the whole name, not just a word inside it ("aloo bhujia" is not Aloo). */
+  function wholeItem(name, catalog) {
+    const { words, found } = findItems(name, catalog);
+    const [first] = found;
+    return first && first.exact && first.start === 0 && first.end === words.length ? first.item : null;
+  }
+
+  /* "saari sabzi aur fruits" names whole categories, not items. */
+  const CATEGORIES = {
+    vegetables: 'sabzi sabji sabzee subzi subji sabziyan sabjiyan sabzian sabjian sabjiya vegetable vegetables veggies bhaji bhajya सब्जी सब्जि सब्जियां सब्जियाँ सब्जीयां तरकारी भाजी भाज्या',
+    fruits: 'fruit fruits phal fal phalon falon phale फल फलों फळ फळे फ्रूट फ्रूट्स',
+    dairy: 'dairy डेयरी डेअरी',
+    grocery: 'grocery groceries kirana ration किराना किराणा राशन',
+    medicines: 'medicine medicines dawai dawa dawaiyan dawaiyaan davai davaiyan दवा दवाई दवाइयां दवाइयाँ औषध औषधे',
+  };
+  // Words that can surround a category without turning it into a product ("vegetable oil" is one).
+  const AROUND = ('all the of and every everything types type kinds sab saare saari sare sari sara saara sabhi har tarah kism ke ki ka items item ' +
+    'products product wala wale wali saman samaan he she they supplier this guy has have sells sell supplies supply can be sourced from ' +
+    'him her them yeh ye woh wo iske inke paas pe se hai hain milta milti milte milega milegi milenge mil jata jati jate jayega jayegi jayenge ' +
+    'bechta bechte bhi deta dete deti fresh available सब सारी सारे सारा सभी हर तरह की के का है हैं मिलता मिलती मिलते भी इनके इसके पास से')
+    .split(' ').map((w) => w.normalize('NFC').replace(/\u093c/g, ''));
+  const categoryOf = (word) => Object.keys(CATEGORIES).find((c) => norm(CATEGORIES[c]).split(' ').includes(word)) || null;
+  const itemParts = (text) => String(text || '')
+    .replace(/(\d),(\d{3})\b/g, '$1$2')
+    .replace(/₹\s*(\d+(?:\.\d+)?)/g, ' $1 rupaye ')
+    .replace(/\/-?/g, ' ')
+    .split(/[,;\n।]|\.(?!\d)|\s(?:aur|and|और)\s/i);
+  /* The categories a part names, if it names nothing else. */
+  function categoriesIn(part) {
+    const words = norm(part).split(' ').filter(Boolean);
+    const named = words.map(categoryOf).filter(Boolean);
+    return named.length && words.every((w) => categoryOf(w) || AROUND.includes(w)) ? named : [];
+  }
+  const parseCategories = (text) => [...new Set(itemParts(text).flatMap(categoriesIn))];
+
+  function parseItemsLocal(text, catalog) {
+    const parts = itemParts(text).filter((part) => !categoriesIn(part).length);
+    const items = [];
+    parts.forEach((part) => {
+      let t = norm(part);
+      const s = t.match(STRENGTH);
+      const strength = parseAmount(t).strength;
+      if (s) t = t.replace(s[0], ' ');
+      const words = t.split(/\s+/).filter(Boolean);
+      // "do" is only a price when rupees are said with it.
+      const numbers = words.map((w, i) => i).filter((i) => numberValue(words[i]) !== null &&
+        (!['do', 'दो'].includes(words[i]) || CURRENCY.includes(words[i + 1] || '')));
+      // A price is a number said with rupees, or one trailing the name. "70 g" and "7 up" are part of a name.
+      const price = numbers.find((i) => CURRENCY.includes(words[i + 1] || '') || CURRENCY.includes(words[i - 1] || '')) ??
+        numbers.filter((i) => i > 0 && !unitOf(words[i + 1] || '')).pop();
+      const drop = new Set(price === undefined ? [] : [price]);
+      let unit = null;
+      words.forEach((w, i) => {
+        if (!unitOf(w)) return;
+        const before = i - 1 !== price && numbers.includes(i - 1) ? numberValue(words[i - 1]) : null;
+        if (before !== null && before !== 1) return; // part of the name: "70 g"
+        if (before === 1) drop.add(i - 1);
+        unit = unitOf(w);
+        drop.add(i);
+      });
+      const name = words.filter((w, i) => !drop.has(i) && !NOISE.includes(w)).join(' ');
+      if (!/[a-zऀ-ॿ]/i.test(name)) return;
+      const known = wholeItem(name, catalog);
+      items.push({ name: known ? known.name : titleCase(name), unit, strength });
+    });
+    return items;
+  }
+
+  /* Turns the setup form into a stored supplier, adding catalog entries for items not seen before. */
+  function buildSupplier(form, catalog, domain) {
+    const all = catalog.slice();
+    const newItems = [];
+    const offers = new Map();
+    form.items.forEach((row) => {
+      const strength = parseAmount(row.name).strength;
+      const bare = norm(row.name).replace(STRENGTH, ' ').replace(/\s+/g, ' ').trim();
+      if (!bare) return;
+      let item = wholeItem(bare, all);
+      if (!item) {
+        const name = titleCase(bare);
+        item = { name, en: name, hi: name, mr: name, aliases: [bare], domain, unit: row.unit || 'piece', max: null };
+        all.push(item);
+        newItems.push(item);
+      }
+      const offer = { name: item.name, unit: row.unit || item.unit, strength };
+      offers.set([offer.name, offer.unit, offer.strength].join('|'), offer);
+    });
+    const name = form.name.trim();
+    const first = norm(name).split(' ')[0];
+    // The first word works as a short name ("Sharma"), unless it is generic or an item.
+    const short = first.length >= 4 && !['shri', 'shree', 'new', 'the', 'super'].includes(first) && !wholeItem(first, all);
+    const supplier = {
+      name,
+      aliases: [...new Set([norm(name), ...(short ? [first] : [])])],
+      items: [...offers.values()],
+      categories: form.categories || [],
+      language: form.language || 'hi',
+      contact: { whatsapp: form.whatsapp || null, website: form.website || null },
+    };
+    return { supplier, newItems };
+  }
+
+  /* "98765 43210" -> "919876543210"; null if it is not a phone number. */
+  function phoneNumber(text) {
+    const digits = norm(text).replace(/\D/g, '').replace(/^0+/, '');
+    if (digits.length === 10) return '91' + digits;
+    return digits.length >= 11 && digits.length <= 15 ? digits : null;
+  }
+
+  /* A spoken or typed web address -> "https://..."; null if it is not one. */
+  function webAddress(text) {
+    const raw = String(text || '').trim().replace(/\s+dot\s+/gi, '.').replace(/\s+/g, '').replace(/[.।]+$/, '');
+    try {
+      const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+      return /^https?:$/.test(url.protocol) && url.hostname.includes('.') ? url.href : null;
+    } catch { return null; }
+  }
+
+  const api = { parseCategories, parseItemsLocal, buildSupplier, phoneNumber, webAddress, norm, has, distance, unitOf, findItems, matchItem, parseAmount, isBareAmount, parseDate, isoDate, yesNo, mode, tab, matchSupplier, parseLocal };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NLU = api;
 })(typeof window !== 'undefined' ? window : globalThis);
