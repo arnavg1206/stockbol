@@ -402,7 +402,11 @@
     } catch { return null; }
   }
 
-  const api = { parseCategories, parseItemsLocal, buildSupplier, phoneNumber, webAddress, norm, has, distance, unitOf, findItems, matchItem, parseAmount, isBareAmount, parseDate, isoDate, yesNo, mode, tab, matchSupplier, parseLocal };
+  const QUESTION = ('kya kaun kon kaunsa kaunsi kab kitna kitni kitne kyu kyun kyon kahan kaise what which who when why how where ' +
+    'क्या कौन कौनसा कब कितना कितनी कितने क्यों कहाँ कहां कैसे काय कोण कोणता कधी किती कुठे').split(' ');
+  const isQuestion = (text) => has(norm(text), QUESTION);
+
+  const api = { isQuestion, parseCategories, parseItemsLocal, buildSupplier, phoneNumber, webAddress, norm, has, distance, unitOf, findItems, matchItem, parseAmount, isBareAmount, parseDate, isoDate, yesNo, mode, tab, matchSupplier, parseLocal };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NLU = api;
 })(typeof window !== 'undefined' ? window : globalThis);

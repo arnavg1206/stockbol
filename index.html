@@ -25,6 +25,14 @@
     <section data-view="setup" id="setup" hidden></section>
 
     <section data-view="bolo" hidden>
+      <button type="button" id="newchat" class="button secondary small" data-t="Nayi chat" hidden>Nayi chat</button>
+      <div id="thread"></div>
+      <div id="heard" class="heard" hidden>
+        <p><small data-t="Aapne bola">Aapne bola</small><span id="transcript"></span></p>
+        <button type="button" id="again" class="button secondary small" data-t="Phir se bolo">Phir se bolo</button>
+      </div>
+      <p id="reply" class="reply" aria-live="polite"></p>
+      <div id="actions"></div>
       <div class="voice">
         <textarea id="box" rows="2" placeholder="Tap karo, Wispr se bolo" aria-label="Tap karo, Wispr se bolo" data-t-label="Tap karo, Wispr se bolo"
           autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" disabled></textarea>
@@ -32,12 +40,6 @@
           <p id="status" class="status" role="status" data-t="Taiyaar">Taiyaar</p>
           <button type="button" id="mic" class="button secondary small" data-t="Browser mic" hidden>Browser mic</button>
         </div>
-      </div>
-      <p id="reply" class="reply" aria-live="polite"></p>
-      <div id="actions"></div>
-      <div id="heard" class="heard" hidden>
-        <p><small data-t="Aapne bola">Aapne bola</small><span id="transcript"></span></p>
-        <button type="button" id="again" class="button secondary small" data-t="Phir se bolo">Phir se bolo</button>
       </div>
     </section>
 
@@ -73,6 +75,7 @@
 
   <script src="nlu.js"></script>
   <script src="i18n.js"></script>
+  <script src="sync.js"></script>
   <script src="setup.js"></script>
   <script src="app.js"></script>
 </body>

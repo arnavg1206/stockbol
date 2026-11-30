@@ -6,3 +6,5 @@ node_modules
 test/screenshots
 __pycache__
 .DS_Store
+.env*
+!.env.example
