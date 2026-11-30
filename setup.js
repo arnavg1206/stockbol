@@ -212,6 +212,37 @@
     drawRows();
   }
 
+  /* ---------- phone + PIN ---------- */
+  /* options: {mode: 'login'|'register', onSubmit(phone, pin) -> error text or null, onCancel(), cancelText} */
+  function loginForm(container, options) {
+    const register = options.mode === 'register';
+    const phone = input({ id: 'l-phone', type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '98765 43210', class: 'input big' });
+    const secret = (id) => input({ id, type: 'password', inputmode: 'numeric', maxlength: '6', autocomplete: register ? 'new-password' : 'current-password', class: 'input big' });
+    const pin = secret('l-pin');
+    const again = register && secret('l-again');
+    const error = el('p', { id: 'l-error', class: 'form-error', role: 'alert', hidden: true });
+    const problem = (text) => { error.textContent = text ? L(text) : ''; error.hidden = !text; };
+    const go = el('button', { type: 'submit', class: 'button' }, L(register ? 'Login banao' : 'Login karo'));
+    const submit = async (e) => {
+      e.preventDefault();
+      const number = N.phoneNumber(phone.value);
+      if (!number) return problem('10 ank ka phone number likhiye.');
+      if (!/^\d{6}$/.test(pin.value)) return problem('PIN 6 ank ka hona chahiye.');
+      if (register && pin.value !== again.value) return problem('Dono PIN ek jaise nahi hain.');
+      problem('');
+      go.disabled = true;
+      const failure = await options.onSubmit(number, pin.value);
+      go.disabled = false;
+      if (failure) problem(failure);
+    };
+    container.replaceChildren(el('div', { class: 'step' }, el('form', { class: 'form', onsubmit: submit, novalidate: true },
+      el('h2', {}, L(register ? 'Apna login banao' : 'Login karo')),
+      register && el('p', { class: 'lead' }, L('Isi phone number aur PIN se kisi bhi phone pe aapka data khulega.')),
+      field(L('Phone number'), phone), field(L('6 ank ka PIN'), pin), again && field(L('PIN dobara'), again),
+      error, go, button(L(options.cancelText || 'Wapas'), options.onCancel, 'secondary'))));
+    window.scrollTo(0, 0);
+  }
+
   /* ---------- first-run setup ---------- */
   /* options: {profile (when editing), catalog, accounts, onAccount(key), onLanguage(code), onDone(draft), onSample(), onCancel()} */
   function start(container, options) {
@@ -255,6 +286,7 @@
           el('div', { class: 'tiles' }, accounts.map((a) => el('button', { type: 'button', class: 'account', onclick: () => options.onAccount(a.key) },
             el('strong', {}, a.business), el('small', {}, a.name)))),
           button(L(accounts.length ? 'Naya account' : 'Shuru karo'), () => go('name'), accounts.length ? 'secondary' : ''),
+          button(L('Phone number se login'), options.onLogin, 'secondary'),
           button(L('Sample data se dekho'), () => { localStorage.removeItem(DRAFT); options.onSample(); }, 'secondary'),
         ];
       },
@@ -297,7 +329,9 @@
       done: () => [
         el('h2', {}, L('Sab yaad rakh liya')),
         el('p', { class: 'lead' }, L('{0}: {1} supplier. Ab bas boliye.', profile.business, draft.suppliers.length)),
-        button(L('Shuru karein'), finish),
+        el('p', { class: 'lead' }, L('Dusre phone pe bhi chahiye? Phone number aur PIN banaiye.')),
+        button(L('Login banao'), () => { draft.wantsLogin = true; finish(); }),
+        button(L('Bina login shuru karein'), finish, 'secondary'),
         backTo('suppliers'),
       ],
     };
@@ -332,5 +366,5 @@
   }
 
   window.UI = { el, button, autoSubmit };
-  window.Setup = { start, supplierForm, TYPES, CATEGORIES };
+  window.Setup = { start, supplierForm, loginForm, TYPES, CATEGORIES };
 })();

@@ -50,13 +50,19 @@ button, select { cursor: pointer; }
 .gear { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border: 2px solid var(--indigo); border-radius: 50%; background: var(--white); }
 body[data-setup] .gear, body[data-setup] nav { display: none; }
 
-.voice { margin: 0 -18px; padding: 4px 18px 14px; background: var(--marigold); border-radius: 0 0 24px 24px; }
+/* Bolo is a chat: the conversation above, the voice slab resting on the tab bar. */
+[data-view='bolo'] { display: flex; flex-direction: column; min-height: calc(100vh - 168px); min-height: calc(100dvh - 168px); margin-bottom: -28px; }
+.voice { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 3; margin: auto -18px 0; padding: 12px 18px; background: var(--marigold); border-radius: 24px 24px 0 0; }
+#newchat { align-self: center; margin-top: 12px; }
+#thread { display: flex; flex-direction: column; }
+.said { align-self: flex-start; max-width: 88%; margin: 10px 0 0; padding: 8px 14px; background: var(--white); border-radius: 4px 16px 16px 16px; overflow-wrap: anywhere; }
+.said.me { align-self: flex-end; background: var(--amber-light); border-radius: 16px 4px 16px 16px; }
 #box, .big-box {
   display: block; width: 100%; resize: none; padding: 14px 16px;
   background: var(--white); border: 2px solid var(--indigo); border-radius: 16px;
   font-size: 22px; font-weight: 600; line-height: 1.35;
 }
-#box { min-height: 92px; }
+#box { min-height: 74px; }
 textarea::placeholder, input::placeholder { color: #1e1b4b99; }
 .voice-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
 
@@ -70,8 +76,11 @@ body[data-state='thinking'] .status { background: var(--amber-light); }
 body[data-state='done'] .status { background: var(--leaf); border-color: var(--leaf); color: var(--white); }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 var(--marigold); } 100% { box-shadow: 0 0 0 10px transparent; } }
 
-.reply { font-family: var(--display); font-weight: 600; font-size: 30px; line-height: 1.22; margin: 16px 0; overflow-wrap: anywhere; }
-.reply.long { font-size: 22px; line-height: 1.3; }
+.reply { align-self: flex-start; max-width: 96%; margin: 10px 0 12px; padding: 10px 14px; background: var(--white); border: 2px solid var(--indigo); border-radius: 4px 16px 16px 16px; font-family: var(--display); font-weight: 600; font-size: 26px; line-height: 1.25; overflow-wrap: anywhere; }
+.reply:empty { display: none; }
+#actions { margin-bottom: 14px; }
+#actions:empty { margin: 0; }
+.reply.long { font-size: 20px; line-height: 1.35; }
 body[data-state='done'] .reply { animation: stamp 0.25s ease-out; transform-origin: left center; }
 @keyframes stamp { from { transform: scale(1.05); } to { transform: scale(1); } }
 
@@ -107,7 +116,7 @@ body[data-state='done'] .reply { animation: stamp 0.25s ease-out; transform-orig
 .supplier-card .buttons { justify-content: flex-start; }
 .track { min-height: 52px; border-top: 1px solid var(--indigo-20); }
 
-.heard { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; padding: 10px 14px; background: var(--white); border-radius: 16px; }
+.heard { display: flex; align-self: flex-end; align-items: center; gap: 12px; max-width: 94%; margin-top: 12px; padding: 8px 8px 8px 14px; background: var(--amber-light); border-radius: 16px 4px 16px 16px; }
 .heard p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
 /* setup and forms */
@@ -146,6 +155,7 @@ body[data-state='done'] .reply { animation: stamp 0.25s ease-out; transform-orig
 .remove { width: 44px; min-height: 52px; border: 0; border-radius: 12px; background: var(--chili-light); color: var(--chili-dark); font-size: 26px; }
 
 /* profile sheet */
+.login-state { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--leaf-light); color: var(--leaf-dark); font-weight: 600; }
 dialog { width: min(560px, 100%); max-width: 100%; max-height: 90dvh; margin: auto auto 0; padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); background: var(--chalk); color: var(--indigo); border: 0; border-top: 8px solid var(--marigold); border-radius: 24px 24px 0 0; }
 dialog::backdrop { background: #1e1b4b99; }
 dialog .stack h3 + small { margin-top: -10px; }

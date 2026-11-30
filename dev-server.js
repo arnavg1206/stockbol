@@ -7,8 +7,8 @@ const root = __dirname;
 if (fs.existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.env'));
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
-const PUBLIC = new Set(['/index.html', '/styles.css', '/app.js', '/nlu.js', '/setup.js', '/i18n.js', '/data/catalog.json', '/data/suppliers.json']);
-const API = { '/api/parse': require('./api/parse'), '/api/items': require('./api/items'), '/api/demo': require('./api/demo'), '/api/speak': require('./api/speak') };
+const PUBLIC = new Set(['/index.html', '/styles.css', '/app.js', '/nlu.js', '/setup.js', '/i18n.js', '/sync.js', '/data/catalog.json', '/data/suppliers.json']);
+const API = { '/api/parse': require('./api/parse'), '/api/items': require('./api/items'), '/api/account': require('./api/account'), '/api/demo': require('./api/demo'), '/api/speak': require('./api/speak') };
 
 http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
@@ -19,7 +19,7 @@ http.createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) {
       raw += chunk;
-      if (raw.length > 100000) return res.status(413).json({ error: 'too large' });
+      if (raw.length > 1500000) return res.status(413).json({ error: 'too large' });
     }
     try { req.body = raw ? JSON.parse(raw) : {}; } catch { return res.status(400).json({ error: 'bad JSON' }); }
     return API[pathname](req, res);

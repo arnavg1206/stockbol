@@ -23,9 +23,30 @@ Without `ANTHROPIC_API_KEY`, the app uses its on-device parser, which handles th
 
 Everything is saved in this browser, so the next open goes straight to the voice screen. The profile button on the signboard has mode, language, history and profile editing.
 
+## Login across devices (Supabase)
+
+With a login, the same phone number and 6-digit PIN open the account on any device, and changes sync both ways. Without it, everything stays in one browser.
+
+Set it up once:
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor**, paste all of [supabase/schema.sql](supabase/schema.sql) and press **Run**.
+3. Put the **Project URL** in `SUPABASE_URL` and a **secret key** (Project Settings, API Keys) in `SUPABASE_SECRET_KEY`. Set `APP_SECRET` to any long random text.
+4. For the live site, add the same three with `vercel env add`, then run `vercel --prod`.
+
+How it behaves:
+
+- **Create a login** at the end of setup, or later from the profile button. **Phone number se login** is on the first screen.
+- A device stays logged in for 180 days. Changes upload within a second or so; other devices pick them up when reopened, or within 15 seconds while open. Offline changes upload later.
+- If two devices edit the same list entry before syncing, one edit wins. Different entries are both kept.
+- **Log out** removes the account from that device; it stays on the server. **Account delete karo** removes it everywhere.
+- PINs are stored hashed. Five wrong tries lock the number for 15 minutes.
+- The phone number is not verified by SMS, so whoever registers a number first holds it, and a forgotten PIN cannot be reset from the app (delete the row in Supabase).
+- Supabase may pause a free project that is left unused; resume it in the dashboard before a demo.
+
 ## Accounts
 
-One phone can hold several accounts, each with its own business, suppliers, list, orders and history. **Log out** goes to the account list and keeps everything; tap an account to open it, or **Naya account** for a new one. **Account delete karo** erases only that account. There are no passwords and nothing is stored on a server, so anyone holding the phone can open any account.
+One phone can hold several accounts, each with its own business, suppliers, list, orders and history. **Log out** goes to the account list and keeps everything; tap an account to open it, or **Naya account** for a new one. **Account delete karo** erases only that account. Accounts without a login have no password and live only on that device, so anyone holding it can open them.
 
 ## Language
 
@@ -42,6 +63,15 @@ On the phone, set [Wispr Flow](https://wisprflow.ai) up as your keyboard. Open t
 No Wispr? Tap **Browser mic**, which uses the browser's speech recognition (`hi-IN`). It needs HTTPS (or localhost) and a browser that supports it, such as Chrome.
 
 Replies are read aloud by [ElevenLabs](https://elevenlabs.io) through `/api/speak`. It is the only voice: without `ELEVENLABS_API_KEY`, or if a request fails, replies are shown as text. Replies are cut off after 1,500 characters.
+
+## Chat and follow-ups
+
+The **Bolo** screen keeps the conversation, saved per account (the last 50 exchanges). The model receives the last eight, plus the list, recent orders and suppliers, so follow-ups work:
+
+- "paneer 2 kg add karo", then "aur ek kilo"
+- "paneer kaun deta hai?", "kal kya order kiya tha?"
+
+A question never changes anything. If an order is waiting for "haan", the app answers and then asks again. An unanswered question survives a page reload for ten minutes. **Nayi chat** clears the conversation but not the list or orders. Follow-ups and questions need `ANTHROPIC_API_KEY`.
 
 ## Demo script (under 60 seconds)
 
@@ -77,6 +107,7 @@ Also try: "Kya kam hai?", "Tomato abhi chahiye", "Tamatar Sharma se", "Tomato aa
 | `ELEVENLABS_API_KEY` | `/api/speak` | From ElevenLabs, with Text to Speech access |
 | `ELEVENLABS_VOICE_ID` | optional | Default `JBFqnCBsd6RMkjVDRZzb`. Pick a voice that sounds right in Hindi |
 | `ELEVENLABS_MODEL` | optional | Default `eleven_v4_turbo` (low latency, Hindi and Marathi) |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `APP_SECRET` | `/api/account` | Login across devices. Keep the last two private |
 | `DEMO_SUPPLIER_NUMBER` | sample suppliers | With country code, e.g. `+9198XXXXXXXX`. WhatsApp opens to it for suppliers that have no number of their own |
 
 ## Sending orders
@@ -108,7 +139,7 @@ vercel --prod                   # redeploy so the variables apply
 
 After deploying, check the real services: say a sentence the on-device parser would struggle with ("bhaiya thoda sa aloo mangwa lo, paanch kilo"), then run the demo and check that each button opens WhatsApp with the order typed.
 
-All four API routes are open to anyone who has the URL, with no rate limit. `/api/demo` shows the demo number to anyone who asks, `/api/items` only reads public web pages, and the other routes can spend your credits. Set spend limits, and remove the keys after the hackathon.
+All five API routes are open to anyone who has the URL, with no rate limit. `/api/demo` shows the demo number to anyone who asks, `/api/items` only reads public web pages, and the other routes can spend your credits. Set spend limits, and remove the keys after the hackathon.
 
 ## How it works
 
@@ -120,7 +151,7 @@ All four API routes are open to anyone who has the URL, with no rate limit. `/ap
 - Everything else goes to `/api/parse`, which gets today's date, the list and the last item mentioned, and returns structured JSON.
 - Reply sentences come from the app, not the model. The model's own words are used only to ask a question when it is unsure.
 - Only a plain "haan" or "yes" ("हो" in Marathi) typed or spoken as the whole reply confirms an order. A model result never does.
-- The profile, suppliers, list, orders and history live in `localStorage`.
+- The profile, suppliers, list, orders, history and chat live in `localStorage`. With a login, `sync.js` also keeps them in Supabase, through `/api/account`.
 - Colours and type are the tokens at the top of `styles.css`.
 
 ## Tests

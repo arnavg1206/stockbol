@@ -19,7 +19,7 @@
   let replies = [];
   let busy = Promise.resolve();
 
-  const blank = () => ({ profile: null, suppliers: [], items: [], mode: 'restaurant', language: null, list: [], orders: [], history: [], lastItem: null });
+  const blank = () => ({ profile: null, suppliers: [], items: [], mode: 'restaurant', language: null, list: [], orders: [], history: [], lastItem: null, chat: [], open: null });
   const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
   const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ } };
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -30,13 +30,16 @@
   let S = Object.assign(blank(), (STORE && read(STORE)) || {});
   S.language = S.language || meta.language || 'hinglish';
   window.I18N.code = S.language;
+  const OPEN_FOR = 10 * 60 * 1000; // how long an unanswered question survives a reload
   function save() {
     meta.language = S.language;
+    S.open = pending && { pending, at: Date.now() };
     if (STORE) {
       write(STORE, S);
       if (S.profile && !meta.keys.includes(STORE)) meta.keys.push(STORE);
     }
     write(ACCOUNTS, meta);
+    scheduleSync();
   }
   // A new account gets its own store the moment it is first saved.
   function claim() {
@@ -52,7 +55,181 @@
   }
   const otherAccounts = () => meta.keys.filter((key) => key !== STORE)
     .map((key) => Object.assign({ key }, (read(key) || {}).profile)).filter((a) => a.business);
-  const log = (text) => S.history.unshift({ at: Date.now(), text });
+  const log = (text) => {
+    S.history.unshift({ at: Date.now(), text });
+    S.history.length = Math.min(S.history.length, 300);
+  };
+
+  /* ---------- the same account on several devices ---------- */
+  // meta.cloud[store] = {phone, token, version}; "<store>.base" is the copy last agreed with the server.
+  const cloud = () => (STORE && meta.cloud && meta.cloud[STORE]) || null;
+  let syncTimer = null;
+  let syncing = null;
+  let syncFailed = false;
+  const scheduleSync = () => {
+    if (!cloud()) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(sync, 800);
+  };
+
+  async function callAccount(body) {
+    try {
+      const response = await fetch('/api/account', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(12000),
+      });
+      const data = await response.json().catch(() => ({}));
+      return { status: response.status, data };
+    } catch { return { status: 0, data: {} }; }
+  }
+
+  // Resolves true once this device and the server agree.
+  function sync() {
+    if (!cloud()) return Promise.resolve(false);
+    syncing = syncing || exchange().finally(() => { syncing = null; });
+    return syncing;
+  }
+
+  async function exchange() {
+    const store = STORE;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const link = cloud();
+      // Wait while a form holds on to the current data.
+      if (!link || STORE !== store || editingSupplier || document.body.hasAttribute('data-setup')) return false;
+      const base = read(`${store}.base`);
+      const mine = window.Sync.snapshot(S);
+      const changed = !base || !window.Sync.equal(base, mine);
+      const { status, data } = await callAccount(changed
+        ? { action: 'save', token: link.token, version: link.version, data: mine }
+        : { action: 'load', token: link.token, version: link.version });
+      if (STORE !== store) return false;
+      syncFailed = status !== 200;
+      if (status === 401) { // the account was deleted elsewhere, or the session ran out
+        delete meta.cloud[store];
+        write(ACCOUNTS, meta);
+        showReply(L('Login khatam ho gaya. Profile button se dobara login karein.'));
+        return false;
+      }
+      if (status !== 200) return false; // offline: the next change or visit tries again
+      if (changed && !data.conflict) {
+        link.version = data.version;
+        write(`${store}.base`, mine);
+        write(ACCOUNTS, meta);
+        if (window.Sync.equal(mine, window.Sync.snapshot(S))) return true;
+        continue;
+      }
+      if (!changed && data.unchanged) return true;
+      // The server has something newer. Take it in between two spoken commands, never during one.
+      await (busy = busy.then(() => {
+        if (STORE !== store || editingSupplier) return;
+        takeIn(window.Sync.merge(read(`${store}.base`), window.Sync.snapshot(S), data.data), data.data);
+        link.version = data.version;
+        write(ACCOUNTS, meta);
+      }));
+    }
+    return false;
+  }
+
+  function takeIn(merged, theirs) {
+    const before = window.Sync.snapshot(S);
+    write(`${STORE}.base`, theirs);
+    if (window.Sync.equal(before, merged)) return;
+    // An order waiting for "haan" may be built on what just changed.
+    if (['list', 'orders', 'suppliers'].some((f) => !window.Sync.equal(before[f], merged[f]))) { pending = null; shown = []; }
+    Object.assign(S, merged);
+    refresh();
+    translatePage();
+    $('board-name').textContent = S.profile.business;
+    S.open = pending && { pending, at: Date.now() };
+    write(STORE, S);
+    render();
+    showChat();
+    setState(pending ? 'ask' : 'idle');
+  }
+
+  const showReply = (text) => { $('reply').textContent = text; };
+
+  function link(phone, token, version) {
+    meta.cloud = meta.cloud || {};
+    meta.cloud[STORE] = { phone, token, version };
+  }
+
+  // This device gets a copy of an account that already exists on the server.
+  async function logIn(phone, pin) {
+    const { status, data } = await callAccount({ action: 'login', phone, pin });
+    if (status !== 200) return data.error || 'Server se connect nahi ho paya. Dobara try karein.';
+    const existing = Object.keys(meta.cloud || {}).find((key) => meta.cloud[key].phone === phone);
+    STORE = existing || (meta.keys.length ? `${FIRST}.${uid()}` : FIRST);
+    meta.active = STORE;
+    const local = read(STORE) || blank();
+    const merged = window.Sync.merge(read(`${STORE}.base`), window.Sync.snapshot(local), data.data);
+    S = Object.assign(blank(), existing ? merged : data.data);
+    link(phone, data.token, data.version);
+    write(`${STORE}.base`, data.data);
+    write(STORE, S);
+    if (!meta.keys.includes(STORE)) meta.keys.push(STORE);
+    meta.language = S.language;
+    switchAccount(STORE);
+    return null;
+  }
+
+  // Gives the account on this device a login, and uploads it.
+  async function register(phone, pin) {
+    const mine = window.Sync.snapshot(S);
+    const { status, data } = await callAccount({ action: 'register', phone, pin, data: mine });
+    if (status !== 200) return data.error || 'Server se connect nahi ho paya. Dobara try karein.';
+    link(phone, data.token, data.version);
+    write(`${STORE}.base`, mine);
+    save();
+    enter();
+    return null;
+  }
+
+  function showLogin(mode) {
+    const back = S.profile ? enter : () => showSetup(false);
+    pending = null;
+    document.body.dataset.setup = '';
+    $('board-name').textContent = 'StockBol';
+    $('box').disabled = true;
+    showTab('setup');
+    window.Setup.loginForm($('setup'), {
+      mode,
+      onSubmit: mode === 'register' ? register : logIn,
+      onCancel: back,
+      cancelText: mode === 'register' ? 'Baad mein' : 'Wapas',
+    });
+  }
+
+  function forget(key) {
+    localStorage.removeItem(key);
+    localStorage.removeItem(`${key}.base`);
+    meta.keys = meta.keys.filter((k) => k !== key);
+    if (meta.cloud) delete meta.cloud[key];
+  }
+
+  // With a login the data is safe on the server, so logging out takes it off this device.
+  async function logOut() {
+    if (cloud()) {
+      const saved = await sync();
+      if (!saved && !window.confirm(L('Kuch badlav abhi server pe save nahi hue. Phir bhi log out karein?'))) return;
+      forget(STORE);
+    }
+    switchAccount(null);
+  }
+
+  async function deleteAccount() {
+    const online = cloud();
+    const question = online ? '{0} ka account har phone se delete ho jayega. Pakka?' : '{0} ka saara data mit jayega. Pakka?';
+    if (!window.confirm(L(question, S.profile.business))) return;
+    if (online) {
+      const { status, data } = await callAccount({ action: 'delete', token: online.token });
+      if (status !== 200 && status !== 401) { window.alert(L(data.error || 'Server se connect nahi ho paya. Dobara try karein.')); return; }
+    }
+    forget(STORE);
+    switchAccount(null);
+  }
 
   /* ---------- words ---------- */
   const item = (name) => catalog.find((c) => c.name === name) || { name, en: name, hi: name, mr: name, unit: 'piece', max: null };
@@ -440,6 +617,8 @@
 
   // Returns true when the utterance was an answer to the question on screen.
   async function answer(text) {
+    // "Sharma kya bechta hai?" asks something; it must not swap a supplier or cancel.
+    if (N.isQuestion(text)) return false;
     const p = pending;
     const yn = N.yesNo(text, S.language);
     const supplier = N.matchSupplier(text, suppliers);
@@ -499,6 +678,13 @@
       language: S.language,
       catalog: catalog.map((c) => ({ name: c.name, unit: c.unit, aliases: c.aliases })),
       suppliers: suppliers.map((s) => s.name),
+      supplies: suppliers.map((s) => ({ name: s.name, items: s.items.map((o) => o.name), categories: s.categories || [] })),
+      orders: S.orders.slice(0, 10).map((o) => ({
+        supplier: o.supplier, date: N.isoDate(new Date(o.at)),
+        status: o.received ? 'arrived' : o.status === 'sent' ? 'sent' : 'not sent yet',
+        items: o.items.map((i) => `${i.name} ${i.qty} ${i.unit}${i.received ? ' (arrived)' : ''}`),
+      })),
+      chat: S.chat.slice(-8).map((c) => ({ user: c.me, app: c.bot })),
       pending: pending && { step: pending.step, question: pending.question, item: pending.flow && pending.flow.queue[0] && pending.flow.queue[0].name },
     };
     try {
@@ -522,6 +708,12 @@
       if (pending && pending.step === 'send') say(t('yesOrNo'));
     };
 
+    // A question changes nothing. An open question is asked again, so the next "haan" answers it.
+    if (intent === 'answer' && result.reply) {
+      say(result.reply);
+      if (pending) say(pending.step === 'send' ? t('yesOrNo') : pending.question);
+      return;
+    }
     if (clarify && clarify.type === 'unknown_item') return say(t('unknown'));
     const itemIntent = ['add', 'order_one', 'received'].includes(intent);
     if (!(result.confidence >= 0.7) && !(clarify && itemIntent)) return unclear();
@@ -590,30 +782,71 @@
     shown = [];
 
     if (!/[a-z0-9ऀ-ॿ]/i.test(text)) say(t('garbled'));
-    else if (N.mode(text)) setMode(N.mode(text));
+    else if (N.mode(text) && !N.isQuestion(text)) setMode(N.mode(text));
     else if (N.tab(text)) showTab(N.tab(text), true);
     else if (!(pending && await answer(text))) act(await parse(text), text);
 
     const reply = replies.join(' ') || t('garbled');
-    $('reply').textContent = reply;
-    $('reply').classList.toggle('long', reply.length > 80);
+    S.chat = [...S.chat, { at: Date.now(), me: text || '…', bot: reply }].slice(-50);
+    showChat();
     save();
     render();
     setState(pending ? 'ask' : 'done');
+    showLatest();
     speak(reply);
   }
 
   function submit(text) {
     const clean = String(text || '').trim();
+    renderThread(S.chat); // the last exchange moves up into the chat
     $('transcript').textContent = clean || '…';
     $('heard').hidden = false;
+    $('reply').textContent = '';
+    $('actions').replaceChildren();
     setState('thinking');
+    showLatest();
     busy = busy.then(() => handle(clean)).catch((error) => {
       console.error(error);
       pending = null;
       $('reply').textContent = t('garbled');
       setState('done');
     });
+  }
+
+  /* ---------- the conversation ---------- */
+  function renderThread(turns) {
+    $('thread').replaceChildren(...turns.flatMap((c) => [el('p', { class: 'said me' }, c.me), el('p', { class: 'said' }, c.bot)]));
+    $('newchat').hidden = !S.chat.length;
+  }
+
+  // The newest exchange is shown large, under the earlier ones.
+  function showChat() {
+    const last = S.chat[S.chat.length - 1];
+    renderThread(S.chat.slice(0, -1));
+    $('heard').hidden = !last;
+    if (!last) return greet();
+    $('transcript').textContent = last.me;
+    $('reply').textContent = last.bot;
+    $('reply').classList.toggle('long', last.bot.length > 80);
+  }
+
+  // Scroll to the bottom, but never past the start of the newest exchange.
+  function showLatest() {
+    if (document.querySelector('[data-view="bolo"]').hidden) return;
+    const start = $($('heard').hidden ? 'reply' : 'heard').getBoundingClientRect().top + window.scrollY - 8;
+    window.scrollTo(0, Math.min(start, document.documentElement.scrollHeight - window.innerHeight));
+  }
+
+  function newChat() {
+    pending = null;
+    shown = [];
+    S.chat = [];
+    S.lastItem = null;
+    stopSpeaking();
+    save();
+    render();
+    showChat();
+    setState('idle');
   }
 
   /* ---------- speech out: ElevenLabs through /api/speak; without it the big text is the reply ---------- */
@@ -680,6 +913,7 @@
     document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === name ? 'page' : 'false'));
     if (name !== 'setup') { editingSupplier = false; renderSuppliers(); }
     window.scrollTo(0, 0);
+    if (name === 'bolo' && !spoken) showLatest();
     if (spoken) say(t('showing', L(TABS[name])));
   }
 
@@ -818,6 +1052,7 @@
       },
     }, text)));
     const others = otherAccounts();
+    const online = cloud();
     sheet.replaceChildren(el('div', { class: 'stack' },
       el('h3', {}, profile.business),
       el('small', {}, [profile.name, L(MODES[profile.type]), profile.kind && L(profile.kind)].filter(Boolean).join(', ')),
@@ -827,13 +1062,11 @@
         others.map((a) => button(a.business, () => switchAccount(a.key), 'secondary'))) : null,
       button(L('History dekho'), () => { close(); showTab('history'); }, 'secondary'),
       button(L('Profile badlo'), () => { close(); showSetup(true); }, 'secondary'),
-      button(L('Log out'), () => switchAccount(null), 'secondary'),
-      button(L('Account delete karo'), () => {
-        if (!window.confirm(L('{0} ka saara data mit jayega. Pakka?', profile.business))) return;
-        localStorage.removeItem(STORE);
-        meta.keys = meta.keys.filter((key) => key !== STORE);
-        switchAccount(null);
-      }, 'secondary'),
+      online
+        ? el('p', { class: 'login-state' }, L(syncFailed ? 'Login: +{0}. Abhi sync nahi hua.' : 'Login: +{0}. Sab save hai.', online.phone))
+        : button(L('Phone login banao'), () => { close(); showLogin('register'); }),
+      button(L('Log out'), () => { close(); logOut(); }, 'secondary'),
+      button(L('Account delete karo'), () => { close(); deleteAccount(); }, 'secondary'),
       button(L('Band karo'), close)));
     sheet.showModal();
   }
@@ -898,13 +1131,13 @@
       let failed = null;
       recognition.onresult = (event) => {
         heard = Array.from(event.results).map((r) => r[0].transcript).join(' ');
-        $('transcript').textContent = heard;
-        $('heard').hidden = false;
+        $('box').value = heard;
       };
       recognition.onerror = (event) => { failed = event.error; };
       recognition.onend = () => {
         active = null;
         mic.textContent = L('Browser mic');
+        $('box').value = '';
         if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(failed)) {
           $('reply').textContent = L('Mic nahi chala. Box mein Wispr se boliye.');
           setState('idle');
@@ -942,12 +1175,12 @@
     refresh();
     delete document.body.dataset.setup;
     $('board-name').textContent = S.profile.business;
-    $('heard').hidden = true;
     showTab('bolo');
     render();
-    greet();
-    setState('idle');
+    showChat();
+    setState(pending ? 'ask' : 'idle');
     $('box').disabled = false;
+    showLatest();
   }
 
   function showSetup(editing) {
@@ -961,6 +1194,7 @@
       catalog: baseCatalog.concat(S.items),
       accounts: editing ? [] : otherAccounts(),
       onAccount: switchAccount,
+      onLogin: () => showLogin('login'),
       onLanguage: (code) => {
         S.language = code;
         save();
@@ -988,6 +1222,7 @@
         }
         save();
         enter();
+        if (draft.wantsLogin) showLogin('register');
       },
     });
   }
@@ -1004,8 +1239,16 @@
     document.addEventListener('pointerdown', unlockSound, { once: true });
     setupBox();
     setupMic();
+    $('newchat').addEventListener('click', newChat);
+    // An unanswered question comes back after a reload, as phones often do after switching to WhatsApp.
+    if (S.open && Date.now() - S.open.at < OPEN_FOR) pending = S.open.pending;
     if (S.profile) enter();
     else showSetup(false);
+    // Fetch changes made on another device: now, on coming back to the app, and every few seconds while open.
+    sync();
+    document.addEventListener('visibilitychange', () => sync());
+    window.addEventListener('online', () => sync());
+    setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 15000);
   }
 
   start().catch((error) => {

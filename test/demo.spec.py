@@ -27,7 +27,7 @@ def check(name, condition, detail=""):
 
 
 def server(port):
-    env = dict(os.environ, PORT=str(port), ANTHROPIC_API_KEY="", ELEVENLABS_API_KEY="", DEMO_SUPPLIER_NUMBER="+910000000000")
+    env = dict(os.environ, PORT=str(port), SUPABASE_URL="http://localhost:3499", SUPABASE_SECRET_KEY="sb_secret_test", APP_SECRET="test", ANTHROPIC_API_KEY="", ELEVENLABS_API_KEY="", DEMO_SUPPLIER_NUMBER="+910000000000")
     process = subprocess.Popen(["node", "dev-server.js"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(50):
         try:
@@ -107,7 +107,7 @@ def demo(page):
            "List mein 2 cheezein hain. Tamatar 5 kg, Fresh Mandi se. Paneer 2 kg, Gupta Dairy se. Order karun?")
     page.screenshot(path=SHOTS / "1-order-list.png")
     yes = page.locator("#actions .row").bounding_box()
-    check("Haan / Nahi buttons visible without scrolling", yes["y"] + yes["height"] <= page.locator("nav").bounding_box()["y"], yes)
+    check("Haan / Nahi buttons visible without scrolling", yes["y"] + yes["height"] <= page.locator(".voice").bounding_box()["y"], yes)
     check("nothing sent before haan", not page.evaluate("JSON.parse(localStorage.getItem('stockbol.v1')).orders.length"))
     expect(page, "Haan", "2 order taiyaar.")
     check("a WhatsApp button per order", page.locator("#actions a.button").count() == 2)
@@ -544,7 +544,131 @@ def languages(page):
     shot(page, "l4-sheet-hi")
 
 
+def login(browser):
+    """Make a login on one phone, open it on a second, and watch changes travel both ways."""
+    first = phone(browser, 3411)
+    store = "JSON.parse(localStorage.getItem(JSON.parse(localStorage.getItem('stockbol.accounts')).active))"
+    expect(first, "Add 5 kg tomato", "Tamatar 5 kg add ho gaya.")
+    first.click("#profile")
+    first.click("text=Phone login banao")
+    first.fill("#l-phone", "98765 43210")
+    first.fill("#l-pin", "482915")
+    first.fill("#l-again", "482916")
+    first.click("button:text-is('Login banao')")
+    check("PINs must match", "ek jaise nahi" in first.inner_text("#l-error"))
+    shot(first, "g1-register")
+    first.fill("#l-again", "482915")
+    first.click("button:text-is('Login banao')")
+    first.wait_for_selector("#box:not([disabled])")
+    first.click("#profile")
+    check("profile shows the login", "+919876543210" in first.inner_text("#sheet"))
+    shot(first, "g2-logged-in")
+    first.click("text=Band karo")
+
+    second = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True).new_page()
+    second.on("pageerror", lambda e: errors.append(str(e)))
+    second.goto("http://localhost:3411/")
+    second.click("text=Phone number se login")
+    second.fill("#l-phone", "9876543210")
+    second.fill("#l-pin", "000000")
+    second.click("button:text-is('Login karo')")
+    second.wait_for_selector("#l-error:not([hidden])")
+    check("wrong PIN refused", "galat" in second.inner_text("#l-error"))
+    shot(second, "g3-login")
+    second.fill("#l-pin", "482915")
+    second.click("button:text-is('Login karo')")
+    second.wait_for_selector("#box:not([disabled])")
+    names = [e["name"] for e in second.evaluate(store)["list"]]
+    check("second phone gets the list and chat", names == ["Tamatar"] and "5 kg tomato" in second.inner_text('[data-view="bolo"]'), names)
+    check("the PIN is not kept on the phone", "482915" not in second.evaluate("JSON.stringify(localStorage)"))
+
+    expect(second, "Add 2 kg paneer", "Paneer 2 kg add ho gaya.")
+    expect(first, "Add 3 kg onion", "Pyaaz 3 kg add ho gaya.")  # both changed before either synced the other
+    both = "JSON.parse(localStorage.getItem(JSON.parse(localStorage.getItem('stockbol.accounts')).active)).list.length === 3"
+    for page in (first, second):
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_function(both, timeout=20000)
+    first.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    check("both phones end with all three items", [len(p.evaluate(store)["list"]) for p in (first, second)] == [3, 3])
+
+    expect(first, "paneer hata do", "delete")
+    second.wait_for_timeout(1500)
+    second.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    second.wait_for_function(both.replace("=== 3", "=== 2"), timeout=20000)
+    check("a deletion travels too", "Paneer" not in second.evaluate("document.getElementById('list').textContent"))
+
+    second.click("#profile")
+    second.click("#sheet >> text=Log out")
+    second.wait_for_selector("text=Phone number se login")
+    check("log out removes the account from that phone", second.locator("button.account").count() == 0 and "Pyaaz" not in second.evaluate("JSON.stringify(localStorage)"))
+    second.context.close()
+    first.reload()
+    first.wait_for_selector("#box:not([disabled])")
+    check("the first phone stays logged in", len(first.evaluate(store)["list"]) == 2)
+    first.click("#profile")
+    first.once("dialog", lambda d: d.accept())
+    first.click("text=Account delete karo")
+    first.wait_for_selector("text=Phone number se login")
+
+
+def chat(page):
+    """The conversation stays on screen and goes to the model, so follow-ups work."""
+    fresh(page)
+    sent = []
+    answer = {}
+
+    def model(route):
+        sent.append(json.loads(route.request.post_data))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+
+    def reply_with(intent, reply="", items=()):
+        answer.clear()
+        answer.update(intent=intent, items=list(items), confidence=0.95, reply=reply, supplier=None, tab=None, mode=None, clarify=None)
+
+    page.route("**/api/parse", model)
+    item = {"name": "Paneer", "unit": "kg", "strength": None, "needed_by": None, "category": "dairy"}
+    reply_with("add", items=[dict(item, qty=2)])
+    speak(page, "bhai paneer do kilo likh dena")
+    reply_with("add", items=[dict(item, qty=1)])
+    expect(page, "uska ek aur", "Paneer ab 3 kg.")
+    context = sent[-1]["context"]
+    check("model gets the earlier turns", context["chat"] == [{"user": "bhai paneer do kilo likh dena", "app": "Paneer 2 kg add ho gaya."}], context["chat"])
+    check("model gets the last item and suppliers", context["lastItem"] == "Paneer" and context["supplies"][0]["name"] == "Fresh Mandi")
+    check("earlier turns stay on screen", page.locator("#thread .said").count() == 2 and "likh dena" in page.inner_text("#thread"))
+
+    reply_with("order_list")
+    expect(page, "list order karo", "Order karun?")
+    reply_with("answer", "Paneer Gupta Dairy deta hai.")
+    reply = expect(page, "paneer kaun deta hai Sharma ya Gupta?", "Paneer Gupta Dairy deta hai. Order karun? Haan ya nahi.")
+    check("a question keeps the order waiting", page.locator("#actions .row").count() == 1)
+    reply = expect(page, "kyun nahi Shree?", "Order karun?")
+    check("a question with nahi does not cancel", "cancel" not in reply, reply)
+    box = page.locator(".voice").bounding_box()
+    buttons = page.locator("#actions .row").bounding_box()
+    check("newest buttons sit above the voice box", buttons["y"] + buttons["height"] <= box["y"] + 1, (buttons, box))
+    shot_view = SHOTS / "c1-chat.png"
+    page.screenshot(path=shot_view)
+
+    page.reload()
+    page.wait_for_selector("#box:not([disabled])")
+    check("chat survives a reload", "likh dena" in page.inner_text("#thread") and "kyun nahi" in page.inner_text("#heard"))
+    check("the open question survives a reload", page.locator("#actions .row").count() == 1)
+    expect(page, "haan", "1 order taiyaar.")
+    orders_before = page.evaluate("JSON.parse(localStorage.getItem('stockbol.v1')).orders.length")
+    reply_with("answer", "Abhi Gupta Dairy ka order bheja nahi gaya.")
+    speak(page, "kya order bhej diya?")
+    check("the model gets recent orders", sent[-1]["context"]["orders"][0]["status"] == "not sent yet", sent[-1]["context"]["orders"])
+    check("a question creates no order", page.evaluate("JSON.parse(localStorage.getItem('stockbol.v1')).orders.length") == orders_before == 1)
+
+    page.click("#newchat")
+    saved = page.evaluate("JSON.parse(localStorage.getItem('stockbol.v1'))")
+    check("new chat clears the conversation only", saved["chat"] == [] and saved["lastItem"] is None and len(saved["list"]) == 1 and len(saved["orders"]) == 1)
+    check("new chat screen", page.locator("#thread .said").count() == 0 and not page.is_visible("#heard") and "Boliye" in page.inner_text("#reply"))
+    page.unroute("**/api/parse")
+
+
 SHOTS.mkdir(parents=True, exist_ok=True)
+database = subprocess.Popen(["node", "test/fake-supabase.js"], cwd=ROOT, env=dict(os.environ, PORT="3499"))
 good = server(3411)
 try:
     with sync_playwright() as p:
@@ -556,12 +680,15 @@ try:
         model_replies(page)
         voice_out(phone(browser, 3411))
         onboarding(page)
+        chat(phone(browser, 3411))
+        login(browser)
         languages(phone(browser, 3411))
         tracking(phone(browser, 3411))
         categories(phone(browser, 3411))
         browser.close()
 finally:
     good.kill()
+    database.kill()
 
 check("no browser errors", not errors, errors)
 print(f"\n{len(failures)} failed")

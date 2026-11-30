@@ -16,7 +16,7 @@ async function call(handler, body, method = 'POST') {
 const reply = (data, status = 200) => ({ ok: status < 300, status, json: async () => data });
 
 test.beforeEach(() => {
-  for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL', 'DEMO_SUPPLIER_NUMBER', 'ELEVENLABS_API_KEY', 'ELEVENLABS_VOICE_ID', 'ELEVENLABS_MODEL']) delete process.env[key];
+  for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL', 'DEMO_SUPPLIER_NUMBER', 'ELEVENLABS_API_KEY', 'ELEVENLABS_VOICE_ID', 'ELEVENLABS_MODEL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'APP_SECRET']) delete process.env[key];
 });
 
 test('parse sends date, list and last item to the model', async (t) => {
@@ -181,4 +181,85 @@ test('a Marathi yes counts only in Marathi, and every language has every line', 
   assert.strictEqual(N.yesNo('नाही', 'mr'), 'no');
   assert.strictEqual(N.yesNo('हो गया क्या', 'mr'), null);
   for (const [key, entry] of Object.entries(require('../i18n').WORDS)) assert.strictEqual(entry.filter(Boolean).length, 3, key);
+});
+
+test('parse sends the conversation, orders and suppliers, trimmed', async (t) => {
+  process.env.ANTHROPIC_API_KEY = 'test';
+  let sent;
+  t.mock.method(global, 'fetch', async (url, options) => {
+    sent = JSON.parse(options.body);
+    return reply({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{}' }] });
+  });
+  const chat = Array.from({ length: 12 }, (_, i) => ({ user: `turn${i}`, app: 'x'.repeat(900) }));
+  await call(parse, { text: 'uska ek aur', context: { chat, orders: [{ supplier: 'Gupta Dairy' }], supplies: [{ name: 'Shree Dairy', items: ['Paneer'] }] } });
+  const message = sent.messages[0].content;
+  assert.ok(message.includes('turn11') && message.includes('turn4') && !message.includes('turn3"'));
+  assert.ok(message.includes('Gupta Dairy') && message.includes('Shree Dairy') && !message.includes('x'.repeat(401)));
+  assert.ok(sent.output_config.format.schema.properties.intent.enum.includes('answer'));
+});
+
+/* ---------- login and sync ---------- */
+const account = require('../api/account');
+const fakeDb = require('./fake-supabase');
+const Sync = require('../sync');
+
+function withDb(t) {
+  Object.assign(process.env, { SUPABASE_URL: 'https://db.example', SUPABASE_SECRET_KEY: 'sb_secret_test', APP_SECRET: 'test-secret' });
+  const rows = [];
+  const sent = [];
+  t.mock.method(global, 'fetch', async (url, options) => {
+    sent.push(options.headers);
+    const [status, data] = fakeDb(rows, options.method, url, options.body ? JSON.parse(options.body) : null);
+    return { ok: status < 300, status, text: async () => JSON.stringify(data) };
+  });
+  return { rows, sent, post: (body) => call(account, body) };
+}
+
+test('an account can be created, opened elsewhere and saved without overwriting newer data', async (t) => {
+  assert.strictEqual((await call(account, { action: 'login' })).code, 503);
+  const { rows, sent, post } = withDb(t);
+  const made = await post({ action: 'register', phone: '98765 43210', pin: '482915', data: { list: [1] } });
+  assert.strictEqual(made.code, 200);
+  assert.strictEqual(rows[0].phone, '919876543210');
+  assert.ok(!JSON.stringify(rows).includes('482915'), 'the PIN is never stored');
+  assert.ok(sent.every((h) => h.apikey === 'sb_secret_test' && !h.authorization));
+  assert.strictEqual((await post({ action: 'register', phone: '+919876543210', pin: '111111', data: {} })).code, 409);
+
+  const login = await post({ action: 'login', phone: '9876543210', pin: '482915' });
+  assert.deepStrictEqual([login.code, login.body.data, login.body.version], [200, { list: [1] }, 1]);
+  const { token } = login.body;
+  assert.deepStrictEqual((await post({ action: 'load', token, version: 1 })).body, { version: 1, unchanged: true });
+  assert.deepStrictEqual((await post({ action: 'save', token, version: 1, data: { list: [1, 2] } })).body, { version: 2 });
+  assert.deepStrictEqual((await post({ action: 'save', token: made.body.token, version: 1, data: { list: [9] } })).body, { conflict: true, version: 2, data: { list: [1, 2] } });
+
+  assert.strictEqual((await post({ action: 'load', token: `${token}x`, version: 2 })).code, 401);
+  assert.strictEqual((await post({ action: 'save', token, version: 2, data: { big: 'x'.repeat(1000001) } })).code, 400);
+  await post({ action: 'delete', token });
+  assert.strictEqual(rows.length, 0);
+  await post({ action: 'register', phone: '9876543210', pin: '222222', data: {} });
+  assert.strictEqual((await post({ action: 'load', token, version: 1 })).code, 401, 'an old login does not open a new account');
+});
+
+test('five wrong PINs lock the number, even for the right PIN', async (t) => {
+  const { rows, post } = withDb(t);
+  await post({ action: 'register', phone: '9876543210', pin: '482915', data: {} });
+  for (let i = 0; i < 4; i++) assert.strictEqual((await post({ action: 'login', phone: '9876543210', pin: '000000' })).code, 401);
+  assert.strictEqual((await post({ action: 'login', phone: '9876543210', pin: '482915' })).code, 200, 'the fifth try still counts');
+  for (let i = 0; i < 5; i++) await post({ action: 'login', phone: '9876543210', pin: '000000' });
+  assert.strictEqual((await post({ action: 'login', phone: '9876543210', pin: '482915' })).code, 429);
+  rows[0].locked_until = Date.now() - 1;
+  assert.strictEqual((await post({ action: 'login', phone: '9876543210', pin: '482915' })).code, 200);
+  assert.strictEqual((await post({ action: 'login', phone: '9123456789', pin: '482915' })).code, 401);
+  for (const bad of [{ phone: '123', pin: '482915' }, { phone: '9876543210', pin: '1234' }]) assert.strictEqual((await post({ action: 'login', ...bad })).code, 400);
+  assert.strictEqual((await post({ action: 'toString' })).code, 400);
+});
+
+test('changes made on two devices are both kept', () => {
+  const start = { list: [{ id: 'a', qty: 1 }, { id: 'b', qty: 2 }], orders: [], mode: 'restaurant', chat: [] };
+  const phone = { ...start, list: [{ id: 'a', qty: 5 }, { id: 'b', qty: 2 }, { id: 'c', qty: 3 }] };
+  const laptop = { ...start, list: [{ id: 'a', qty: 1 }], mode: 'clinic', orders: [{ id: 'o', at: 2 }] };
+  const merged = Sync.merge(start, phone, laptop);
+  assert.deepStrictEqual(merged.list, [{ id: 'a', qty: 5 }, { id: 'c', qty: 3 }]); // b deleted on the laptop, a edited on the phone
+  assert.deepStrictEqual([merged.mode, merged.orders.length], ['clinic', 1]);
+  assert.ok(Sync.equal({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 }));
 });
