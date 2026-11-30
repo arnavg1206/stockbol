@@ -240,6 +240,21 @@ test('an account can be created, opened elsewhere and saved without overwriting 
   assert.strictEqual((await post({ action: 'load', token, version: 1 })).code, 401, 'an old login does not open a new account');
 });
 
+test('needed-soon phrases are recognised, and a time is never a quantity', () => {
+  const N = require('../nlu');
+  const kind = (text) => (N.urgency(text) || {}).kind || null;
+  assert.deepStrictEqual(N.urgency('paneer 2 ghante mein chahiye'), { kind: 'hours', n: 2 });
+  assert.deepStrictEqual(N.urgency('I need milk within an hour'), { kind: 'hours', n: 1 });
+  assert.strictEqual(kind('tamatar jaldi chahiye'), 'asap');
+  assert.strictEqual(kind('send paneer as soon as possible'), 'asap');
+  assert.strictEqual(kind('5 kilo pyaaz aaj chahiye'), 'today');
+  assert.strictEqual(kind('पनीर आज चाहिए'), 'today');
+  assert.strictEqual(kind('tomato abhi chahiye'), 'asap');
+  for (const text of ['add 5 kg tomato by Friday', 'tamatar aa gaya aaj', 'aaj kya order kiya tha?', 'abhi order mat karna', 'अभी order करना है']) assert.strictEqual(kind(text), null, text);
+  const catalog = require('../data/catalog.json');
+  assert.strictEqual(N.parseLocal('paneer 2 ghante mein chahiye', catalog, [], new Date()).items[0].qty, null);
+});
+
 test('five wrong PINs lock the number, even for the right PIN', async (t) => {
   const { rows, post } = withDb(t);
   await post({ action: 'register', phone: '9876543210', pin: '482915', data: {} });

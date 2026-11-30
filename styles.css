@@ -62,6 +62,8 @@ body[data-setup] .board-actions, body[data-setup] nav { display: none; }
 .item-main { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 9px 14px; border: 0; border-radius: 16px; background: transparent; text-align: left; }
 .item-main > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .item-main strong { display: block; font-size: 18px; line-height: 1.2; }
+.item-main .next { color: var(--ink); font-weight: 600; }
+.urgent-order p { color: var(--ink); }
 .item-card .buttons { padding: 0 14px 12px; }
 .tag { flex: none; padding: 3px 10px; border-radius: 10px; background: var(--accent-soft); color: var(--soon-text); font-size: 13px; font-weight: 700; }
 .tag.urgent { background: var(--urgent-bg); color: var(--urgent-text); }

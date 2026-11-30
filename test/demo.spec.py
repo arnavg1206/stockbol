@@ -199,7 +199,7 @@ def other_flows(page):
 
     fresh(page)
     speak(page, "Add 5 kg tomato")
-    expect(page, "Tomato abhi chahiye", "Fresh Mandi, tamatar 5 kg. Order karun?")
+    expect(page, "Tomato abhi chahiye", "Tamatar 5 kg, Fresh Mandi se. Order karun?")
     expect(page, "tamatar Sharma se", "Sharma Traders se. Order karun?")
     expect(page, "theek hai", "Order karun? Haan ya nahi.")
     expect(page, "ok", "Order karun? Haan ya nahi.")
@@ -234,7 +234,7 @@ def other_flows(page):
     expect(page, "ORS 20 packet add karo", "ORS 20 packets. Sahi hai?")
     speak(page, "haan")
     expect(page, "ORS abhi chahiye", "ORS 20 packets. Sahi hai?")
-    expect(page, "haan", "Apollo Distributors, ORS 20 packets. Order karun?")  # no picking
+    expect(page, "haan", "ORS 20 packets, Apollo Distributors se. Order karun?")  # no picking
 
 
 def answers(page):
@@ -704,6 +704,79 @@ FULL = ("रुको, रुको, अभी order नहीं करना: 
 SEVEN = {"Pyaaz": 5, "Lehsun": None, "Cherry Tamatar": 1, "Cheeni": 5, "Chawal": 2, "Moong Dal": 2, "Toor Dal": 2}
 
 
+def rush(page):
+    """Needed soon: the app comes back with what was asked and what else is waiting."""
+    state = lambda: page.evaluate(STORE)
+    fresh(page)
+    speak(page, "add 3 kg paneer")
+    reply = speak(page, "5 kg tamatar 2 ghante mein chahiye")
+    check("urgent: says what was asked", "2 ghante mein chahiye: Tamatar 5 kg" in reply, reply)
+    check("urgent: shows the rest of the list and asks", "List mein aur bhi hai: Paneer 3 kg" in reply and "poori list?" in reply and "Sab order karun?" not in reply, reply)
+    check("urgent: nothing ordered yet", len(state()["orders"]) == 0)
+    shot(page, "r1-urgent")
+    reply = speak(page, "poori list")
+    check("'poori list' shows everything and still asks", "Poori list: Tamatar 5 kg, Paneer 3 kg. Order karun?" in reply and len(state()["orders"]) == 0, reply)
+    speak(page, "haan")
+    orders = state()["orders"]
+    check("haan orders the whole list", sorted(i["name"] for o in orders for i in o["items"]) == ["Paneer", "Tamatar"], orders)
+    check("the supplier is told it is urgent", all("2 घंटे में" in o["message"] for o in orders if any(i["name"] == "Tamatar" for i in o["items"])), [o["message"] for o in orders])
+
+    fresh(page)
+    speak(page, "add 3 kg paneer")
+    speak(page, "tamatar jaldi chahiye")
+    reply = speak(page, "5 kg")
+    check("urgent: asks the quantity first, then comes back", "jaldi se jaldi chahiye: Tamatar 5 kg" in reply and "Paneer 3 kg" in reply, reply)
+    reply = speak(page, "Sharma Traders")
+    check("a supplier named in reply is used", "Sharma Traders" in reply and "Order karun?" in reply, reply)
+    speak(page, "haan")
+    orders = state()["orders"]
+    check("haan orders only the urgent item", [i["name"] for o in orders for i in o["items"]] == ["Tamatar"] and orders[0]["supplier"] == "Sharma Traders", orders)
+
+    fresh(page)
+    speak(page, "add 3 kg paneer")
+    speak(page, "5 kg tamatar aaj chahiye")
+    speak(page, "paneer bhi")
+    reply = page.inner_text("#reply")
+    check("'paneer bhi' joins the order without listing it twice", "Paneer 3 kg" in reply and "Tamatar 5 kg" in reply and "Order karun?" in reply and len(state()["list"]) == 2, reply)
+    speak(page, "nahi")
+    check("nahi orders nothing and keeps the list", len(state()["orders"]) == 0 and len(state()["list"]) == 2)
+
+
+def next_steps(page):
+    """Ordering without a quantity, older duplicate items, and what happens next."""
+    state = lambda: page.evaluate(STORE)
+    fresh(page)
+    reply = speak(page, "order tamatar aur pyaaz")
+    check("no quantity: asks how much", "Tamatar, Pyaaz: kitna chahiye?" in reply, reply)
+    reply = speak(page, "5 kg each")
+    check("quantity given: then asks to order", "order karun?" in reply.lower() and [e["qty"] for e in state()["list"]] == [5, 5], reply)
+
+    fresh(page)
+    speak(page, "5 kg tamatar abhi chahiye")
+    check("urgent: the filled message and send button are right there", page.locator("#actions a.send").count() == 1 and "टमाटर" in page.inner_text("#actions .preview"))
+    check("urgent: nothing sent without a yes", len(state()["orders"]) == 0)
+    go(page, "list")
+    check("list says what is next", "Agla kaam: Abhi order karein" in page.inner_text("#list"), page.inner_text("#list"))
+    go(page, "bolo")
+    page.click("#actions a.send")
+    page.wait_for_function(f"{STORE}.orders.length === 1")
+    go(page, "list")
+    page.click("[data-filter=all]")
+    check("after sending, next is delivery", "Delivery ka intezaar" in page.inner_text("#list"), page.inner_text("#list"))
+
+    fresh(page)
+    page.evaluate("""() => { const s = JSON.parse(localStorage.getItem('stockbol.v1'));
+      s.items.push({name: 'Tomatoes', en: 'Tomatoes', hi: 'Tomatoes', mr: 'Tomatoes', aliases: ['tomatoes'], unit: 'kg', category: 'vegetables'});
+      s.suppliers = [{name: 'Ramu', aliases: ['ramu'], items: [{name: 'Tomatoes', unit: 'box'}], categories: [], language: 'hi', contact: {whatsapp: 'demo', website: null}}];
+      localStorage.setItem('stockbol.v1', JSON.stringify(s)); }""")
+    page.reload()
+    page.wait_for_selector("[data-view=list]:not([hidden])")
+    go(page, "bolo")
+    speak(page, "add 2 kg tomato")
+    reply = speak(page, "list order karo")
+    check("an older duplicate item and another unit still find the supplier", "Ramu" in reply and "supplier nahi mila" not in reply, reply)
+
+
 def batches(page):
     """Several items in one sentence, with the model replaced by a stand-in."""
     answer = {}
@@ -883,6 +956,8 @@ try:
         onboarding(page)
         chat(phone(browser, 3411))
         batches(phone(browser, 3411))
+        rush(phone(browser, 3411))
+        next_steps(phone(browser, 3411))
         login(browser)
         languages(phone(browser, 3411))
         tracking(phone(browser, 3411))

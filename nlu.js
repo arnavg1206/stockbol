@@ -149,7 +149,7 @@
     };
   }
 
-  const FILLER = ('chahiye kar karo do de dijiye daal dalo daalo add bas sirf only hai ho please ji haan ha aur arre bhai total lagbhag around ' +
+  const FILLER = ('each dono sab both all दोनों सब chahiye kar karo do de dijiye daal dalo daalo add bas sirf only hai ho please ji haan ha aur arre bhai total lagbhag around ' +
     'kam se bhej mangao likh likho lo wala ka ki ke ko mg mcg ml about just need we i चाहिए कर करो दो दे दीजिए डाल डालो बस सिर्फ है जी हां हाँ और भाई एमजी मिलीग्राम')
     .split(' ').map((w) => w.normalize('NFC').replace(/\u093c/g, ''));
   /* True when the sentence is only an amount (plus the named items and filler), so it can answer "how much?". */
@@ -188,6 +188,30 @@
     const wanted = has(t.replace(NEGATED, ' '), ['order', 'ऑर्डर', 'आर्डर', 'mangao', 'mangwao', 'मंगाओ', 'मंगवाओ']);
     return { negated, value: wanted ? (negated ? 'unclear' : 'yes') : 'no' };
   }
+
+  /* "2 ghante mein", "jaldi", "aaj chahiye": needed soon. Returns {kind, n} or null. */
+  const HOURS = /(\d+|ek|do|teen|char|chaar|paanch|aadha|adha|one|two|three|four|five|half|an|एक|दो|तीन|चार|पांच|पाँच|आधा) ?(?:an )?(ghante|ghanta|ghnte|hours?|hrs?|घंटे|घंटा|घंटों|तासात|तासांत|तास|minutes?|mins?|मिनट)(?: (?:mein|me|mai|ke andar|tak|में|के अंदर|तक|आत))?(?![a-zऀ-ॿ])/;
+  const withoutTime = (text) => norm(text).replace(new RegExp(`(?:within |in )?${HOURS.source}`, 'g'), ' ').replace(/\s+/g, ' ').trim();
+  function urgency(text) {
+    const t = plain(text);
+    const ordering = orderNow(text);
+    if (ordering.negated && ordering.value === 'no') return null; // "order mat karna"
+    if (isQuestion(text) || has(t, ['nahi chahiye', 'नहीं चाहिए', 'aa gaya', 'आ गया'])) return null;
+    const time = t.match(HOURS);
+    if (time) {
+      const n = /^\d+$/.test(time[1]) ? Number(time[1]) : ['an'].includes(time[1]) ? 1 : NUMBERS[time[1]];
+      return { kind: /^(min|मिनट)/.test(time[2]) ? 'minutes' : 'hours', n: n || 1 };
+    }
+    if (has(t, ['jaldi', 'jald se jald', 'asap', 'as soon as possible', 'urgent', 'urgently', 'turant', 'foran', 'immediately', 'right now', 'right away', 'जल्दी', 'तुरंत', 'फौरन', 'अर्जेंट', 'लवकर', 'तातडीने', 'लगेच'])) return { kind: 'asap' };
+    const needs = has(t, ['chahiye', 'chahie', 'chaiye', 'chaahiye', 'need', 'needed', 'want', 'mangta', 'चाहिए', 'पाहिजे', 'हवं', 'हवे', 'हवा']);
+    if (has(t, ['tonight', 'aaj raat', 'raat tak', 'raat ko chahiye', 'आज रात', 'रात तक', 'आज रात्री', 'रात्रीपर्यंत'])) return { kind: 'tonight' };
+    if (has(t, ['aaj', 'today', 'आज', 'आजच']) && (needs || ordering.value !== 'no')) return { kind: 'today' };
+    if (needs && has(t, ['abhi', 'now', 'अभी', 'आत्ता'])) return { kind: 'asap' };
+    return null;
+  }
+  /* Answers to "only these, or the whole list?". Neither confirms anything. */
+  const wantsAll = (text) => has(plain(text), ['poori list', 'puri list', 'pura list', 'full list', 'whole list', 'sab', 'sab kuch', 'sab bhej do', 'baaki bhi', 'sab bhi', 'everything', 'all', 'पूरी लिस्ट', 'सब', 'सब कुछ', 'बाकी भी', 'पूर्ण यादी', 'सगळं']);
+  const wantsOnly = (text) => has(plain(text), ['sirf yeh', 'sirf ye', 'sirf yahi', 'bas yeh', 'bas ye', 'bas yahi', 'yahi bas', 'only this', 'only these', 'just these', 'just this', 'nothing else', 'aur kuch nahi', 'bas itna', 'सिर्फ यह', 'सिर्फ ये', 'बस यही', 'बस ये', 'और कुछ नहीं', 'फक्त हे', 'बाकी काही नाही']);
 
   /* "padh ke sunao": read back what has been said and saved. */
   const isReadBack = (text) => !/\d/.test(norm(text)) && has(plain(text), ['sunao', 'suna do', 'sunaiye', 'padho', 'padh ke', 'padhke', 'padh do', 'read back', 'read it', 'read the list', 'सुनाओ', 'सुना दो', 'पढ़ो', 'पढ़ के', 'पढ़के', 'वाचा', 'वाचून']);
@@ -250,6 +274,7 @@
 
   /* Fallback when /api/parse is unavailable. Returns the same shape as the API. */
   function parseLocal(text, catalog, suppliers, today) {
+    text = withoutTime(text); // "2 ghante" is a time, never a quantity
     const t = norm(text);
     const out = { intent: 'unclear', items: [], confidence: 0, reply: '', supplier: null, tab: null, mode: null, clarify: null };
     const done = (intent, extra) => Object.assign(out, { intent, confidence: 0.9 }, extra);
@@ -459,7 +484,7 @@
     'क्या कौन कौनसा कब कितना कितनी कितने क्यों कहाँ कहां कैसे काय कोण कोणता कधी किती कुठे').split(' ');
   const isQuestion = (text) => has(norm(text), QUESTION);
 
-  const api = { orderNow, isReadBack, isProceed, wholeItem, isQuestion, parseCategories, parseItemsLocal, buildSupplier, phoneNumber, webAddress, norm, has, distance, unitOf, findItems, matchItem, parseAmount, isBareAmount, parseDate, isoDate, yesNo, mode, tab, matchSupplier, parseLocal };
+  const api = { urgency, wantsAll, wantsOnly, withoutTime, orderNow, isReadBack, isProceed, wholeItem, isQuestion, parseCategories, parseItemsLocal, buildSupplier, phoneNumber, webAddress, norm, has, distance, unitOf, findItems, matchItem, parseAmount, isBareAmount, parseDate, isoDate, yesNo, mode, tab, matchSupplier, parseLocal };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NLU = api;
 })(typeof window !== 'undefined' ? window : globalThis);

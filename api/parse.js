@@ -10,6 +10,7 @@ const str = { type: 'string' };
 const SCHEMA = object({
   intent: { type: 'string', enum: INTENTS },
   order_now: { type: 'string', enum: ['yes', 'no', 'unclear'] },
+  urgency: { type: 'string', enum: ['now', 'later', 'none'] },
   items: {
     type: 'array',
     items: object({
@@ -65,6 +66,9 @@ Rules:
 - Parse the whole sentence at once: put EVERY item named into items, in the order said, each with its own quantity or null. Never ask which items to add, and never handle only the first.
 - A number is a quantity only when it comes with an item or a unit. "saare aath", "sab", "all" mean all the items, never a quantity.
 - "dono X kg" gives X kg to each of the two items just named; "sab X kg" gives X kg to every item just named. Example: "moong dal - arhar dal dono 2 kg" means moong dal qty 2 kg AND arhar dal qty 2 kg; neither is null.
+- Item names are always English or the known standard name, in Latin script, whatever language was spoken: translate any other product into its singular English name (टमाटर सॉस is "Tomato sauce"). The same product must get the same name in every language.
+- urgency is your judgement of how soon the speaker needs the goods, from what they say about time or pressure, however they put it. "now": immediately or the same day ("right now", "in 2 hours", "by tonight", "before dinner service", "customers are waiting", "abhi chahiye"). "later": a later day or no rush ("kal", "Friday tak", "no hurry"). "none": nothing about time or pressure. Asking to order, or saying an item is needed or finished, is "none" on its own: "I want to order 5 kg tomatoes" and "टमाटर ऑर्डर करना है" are "none".
+- A time such as "2 ghante mein", "within an hour", "aaj" or "jaldi" says how soon; it is never a quantity. Something needed soon is intent add or order_one with those items. The app itself asks about ordering.
 - Adding to the list and ordering are separate. If the words conflict, use intent add and order_now "unclear"; the app asks once.
 - A missing quantity is not doubt: set qty null, no clarify, and keep confidence high. The app asks for missing quantities itself.
 - Never ask a question that is already in the conversation. If the speaker says to do what they said ("jo bola wo karo", "saare aath kar do", "sab add kar do") about the pending batch: intent add, items [], clarify null, order_now "no", confidence 0.9. Ask nothing, not even a missing quantity.
