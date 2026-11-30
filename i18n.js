@@ -31,7 +31,10 @@
     'Number ya PIN galat hai.': ['Wrong number or PIN.', 'नंबर या PIN गलत है।', 'नंबर किंवा PIN चुकीचा आहे.'],
     'Bahut baar galat PIN. 15 minute baad try karein.': ['Too many wrong PINs. Try again in 15 minutes.', 'बहुत बार गलत PIN। 15 मिनट बाद कोशिश करें।', 'खूप वेळा चुकीचा PIN. 15 मिनिटांनी पुन्हा प्रयत्न करा.'],
     'Dobara login karein.': ['Please log in again.', 'दोबारा लॉगिन करें।', 'पुन्हा लॉगिन करा.'],
-    'Login abhi set up nahi hai.': ['Login is not set up yet.', 'लॉगिन अभी सेट अप नहीं है।', 'लॉगिन अजून सेट अप नाही.'],
+    'Login band hai. Key not set: SUPABASE_URL, SUPABASE_SECRET_KEY, APP_SECRET.': ['Login is off. Key not set: SUPABASE_URL, SUPABASE_SECRET_KEY, APP_SECRET.', 'लॉगिन बंद है। Key not set: SUPABASE_URL, SUPABASE_SECRET_KEY, APP_SECRET.', 'लॉगिन बंद आहे. Key not set: SUPABASE_URL, SUPABASE_SECRET_KEY, APP_SECRET.'],
+    '{0}: key not set. Sirf basic samajh, isi phone pe.': ['{0}: key not set. Basic understanding only, on this phone.', '{0}: key not set. सिर्फ़ बेसिक समझ, इसी फ़ोन पर।', '{0}: key not set. फक्त साधी समज, याच फोनवर.'],
+    '{0}: key not set. Jawab likha hua dikhega, awaaz nahi.': ['{0}: key not set. Replies are shown as text, without voice.', '{0}: key not set. जवाब लिखा हुआ दिखेगा, आवाज़ नहीं।', '{0}: key not set. उत्तर लिहिलेलं दिसेल, आवाज नाही.'],
+    '{0}: key not set. WhatsApp mein contact khud chuniye.': ['{0}: key not set. Choose the contact yourself in WhatsApp.', '{0}: key not set. WhatsApp में कॉन्टैक्ट खुद चुनें।', '{0}: key not set. WhatsApp मध्ये संपर्क स्वतः निवडा.'],
     'Server se connect nahi ho paya. Dobara try karein.': ['Could not reach the server. Try again.', 'सर्वर से कनेक्ट नहीं हो पाया। दोबारा कोशिश करें।', 'सर्व्हरशी संपर्क झाला नाही. पुन्हा प्रयत्न करा.'],
     // tabs and the voice screen
     Bolo: ['Speak', 'बोलो', 'बोला'],

@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+.git
+.vercel
+node_modules
+test
+__pycache__
+.DS_Store

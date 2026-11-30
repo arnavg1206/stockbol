@@ -95,7 +95,7 @@ const ACTIONS = {
 module.exports = async function account(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   const { SUPABASE_URL, SUPABASE_SECRET_KEY, APP_SECRET } = process.env;
-  if (!SUPABASE_URL || !SUPABASE_SECRET_KEY || !APP_SECRET) return res.status(503).json({ error: 'Login abhi set up nahi hai.' });
+  if (!SUPABASE_URL || !SUPABASE_SECRET_KEY || !APP_SECRET) return res.status(503).json({ error: 'Login band hai. Key not set: SUPABASE_URL, SUPABASE_SECRET_KEY, APP_SECRET.' });
 
   const body = req.body || {};
   const { action } = body;

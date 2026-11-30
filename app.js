@@ -3,7 +3,7 @@
   'use strict';
 
   const N = window.NLU;
-  const { el, button, autoSubmit } = window.UI;
+  const { el, button, autoSubmit, keyMissing } = window.UI;
   const L = (key, ...args) => window.I18N.t(key, ...args);
   const FIRST = 'stockbol.v1';
   const ACCOUNTS = 'stockbol.accounts'; // {keys:[one store per account], active, language}
@@ -15,6 +15,7 @@
   let suppliers = [];
   let editingSupplier = false;
   let demoNumber = ''; // for sample suppliers, from /api/demo
+  let demoUnset = false; // the server answered that it has none
   let pending = null; // the one question currently waiting for an answer
   let replies = [];
   let busy = Promise.resolve();
@@ -695,6 +696,7 @@
         signal: AbortSignal.timeout(6000),
       });
       if (response.ok) return await response.json();
+      if (response.status === 503) keyMissing('ANTHROPIC_API_KEY');
     } catch { /* fall back to the on-device parser */ }
     return N.parseLocal(text, catalog, suppliers, new Date());
   }
@@ -879,6 +881,7 @@
           body: JSON.stringify({ text: text.slice(0, 1500), lang }),
           signal: AbortSignal.timeout(12000),
         });
+        if (response.status === 503) keyMissing('ELEVENLABS_API_KEY');
         if (response.status === 503 || response.status === 404) hasElevenLabs = false;
         if (!response.ok) return;
         url = URL.createObjectURL(await response.blob());
@@ -966,6 +969,7 @@
     }
     if (p && (p.lines || p.step === 'clinic' || p.step === 'item')) nodes.push(row(tap('Haan'), tap('Nahi', 'secondary')));
     S.orders.filter((o) => shown.includes(o.id) && waiting(o)).forEach((o) => nodes.push(handLink(o)));
+    if (demoUnset && S.orders.some((o) => waiting(o) && !o.website && !o.phone)) keyMissing('DEMO_SUPPLIER_NUMBER');
     $('actions').replaceChildren(...nodes);
   }
 
@@ -1233,7 +1237,7 @@
     translatePage();
     // Orders saved by the earlier automatic sending that never went out wait for a tap instead.
     S.orders.forEach((o) => { if (['sending', 'failed'].includes(o.status)) o.status = o.website ? 'website' : 'whatsapp'; });
-    fetch('/api/demo').then((r) => r.json()).then((d) => { demoNumber = d.number || ''; render(); }).catch(() => {});
+    fetch('/api/demo').then((r) => r.json()).then((d) => { demoNumber = d.number || ''; demoUnset = !demoNumber; render(); }).catch(() => {});
     document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
     $('profile').addEventListener('click', openProfile);
     document.addEventListener('pointerdown', unlockSound, { once: true });
