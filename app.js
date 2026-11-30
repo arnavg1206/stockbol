@@ -19,7 +19,7 @@
   let replies = [];
   let busy = Promise.resolve();
 
-  const blank = () => ({ profile: null, suppliers: [], items: [], mode: 'restaurant', language: null, list: [], orders: [], history: [], lastItem: null, chat: [], open: null });
+  const blank = () => ({ profile: null, suppliers: [], items: [], mode: 'restaurant', language: null, list: [], orders: [], history: [], lastItem: null, chat: [], open: null, batch: null });
   const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
   const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ } };
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -137,7 +137,7 @@
     write(`${STORE}.base`, theirs);
     if (window.Sync.equal(before, merged)) return;
     // An order waiting for "haan" may be built on what just changed.
-    if (['list', 'orders', 'suppliers'].some((f) => !window.Sync.equal(before[f], merged[f]))) { pending = null; shown = []; }
+    if (['list', 'orders', 'suppliers'].some((f) => !window.Sync.equal(before[f], merged[f]))) { pending = null; shown = []; undo = null; understood = []; }
     Object.assign(S, merged);
     refresh();
     translatePage();
@@ -247,10 +247,10 @@
     if (unit === 'kg' || unit === 'g' || qty === 1) return unit;
     return unit === 'box' ? 'boxes' : unit + 's';
   };
-  const amount = (x, lang) => `${x.qty} ${unitName(x.unit, x.qty, lang)}`;
+  const amount = (x, lang) => (x.qty ? `${x.qty} ${unitName(x.unit, x.qty, lang)}` : L('qty baaki'));
   const strengthText = (x) => (x.strength ? ` ${x.strength}` : '');
   // "Tamatar 5 kg" or "Paracetamol 500 mg, 10 strips"
-  const label = (x, lang) => `${itemName(x.name, lang)}${x.strength ? ` ${x.strength},` : ''} ${amount(x, lang)}`;
+  const label = (x, lang) => `${itemName(x.name, lang)}${x.strength ? ` ${x.strength},` : ''} ${x.qty ? amount(x, lang) : `(${amount(x, lang)})`}`;
   const round = (n) => Math.round(n * 100) / 100;
 
   const LOCALE = { hinglish: 'en-IN', en: 'en-IN', hi: 'hi-IN', mr: 'mr-IN' };
@@ -309,6 +309,18 @@
     modeOn: [(m) => `${m} mode on.`, (m) => `${m} mode on.`, (m) => `${m} मोड चालू।`, (m) => `${m} मोड सुरू.`],
     showing: [(t) => `${t} dikha raha hoon.`, (t) => `Showing ${t}.`, (t) => `${t} दिखा रहा हूँ।`, (t) => `${t} दाखवत आहे.`],
   };
+  Object.assign(TEXT, {
+    batchAdded: [(n, l) => `${n} ${n === 1 ? 'cheez' : 'cheezein'} add: ${l}.`, (n, l) => `${n} ${n === 1 ? 'item' : 'items'} added: ${l}.`, (n, l) => `${n} ${n === 1 ? 'चीज़' : 'चीज़ें'} ऐड: ${l}।`, (n, l) => `${n} वस्तू ॲड: ${l}.`],
+    howMuchMark: ['kitna?', 'how much?', 'कितना?', 'किती?'],
+    listedFirst: [(n) => `${n} list mein daal diya.`, (n) => `${n} is on the list.`, (n) => `${n} लिस्ट में डाल दिया।`, (n) => `${n} यादीत टाकलं.`],
+    orderAll: ['Sab order karun?', 'Shall I order everything?', 'सब ऑर्डर करूँ?', 'सगळं ऑर्डर करू?'],
+    noQtyOrder: [(n) => `${n} ki quantity baaki hai, order mein nahi.`, (n) => `${n} has no quantity yet, so it is not in the order.`, (n) => `${n} की मात्रा बाकी है, ऑर्डर में नहीं।`, (n) => `${n} चं प्रमाण बाकी आहे, ऑर्डरमध्ये नाही.`],
+    noOrder: ['Theek hai, order nahi kar raha.', 'Okay, not ordering.', 'ठीक है, ऑर्डर नहीं कर रहा।', 'ठीक आहे, ऑर्डर करत नाही.'],
+    notUnderstood: [(n) => `${n} samajh nahi aaya.`, (n) => `Did not understand ${n}.`, (n) => `${n} समझ नहीं आया।`, (n) => `${n} समजलं नाही.`],
+    needsYes: [(l) => `${l} dawai hai: "haan" bolne par hi add hogi.`, (l) => `${l} is a medicine: it is added only when you say yes.`, (l) => `${l} दवा है: "हाँ" बोलने पर ही ऐड होगी।`, (l) => `${l} औषध आहे: "हो" म्हटल्यावरच ॲड होईल.`],
+    stillOpen: [(l) => `Abhi add nahi hua: ${l}.`, (l) => `Not added yet: ${l}.`, (l) => `अभी ऐड नहीं हुआ: ${l}।`, (l) => `अजून ॲड झालं नाही: ${l}.`],
+    leftBlank: [(n) => `Theek hai, ${n} ki quantity baaki rakhi.`, (n) => `Okay, left the quantity of ${n} blank.`, (n) => `ठीक है, ${n} की मात्रा बाकी रखी।`, (n) => `ठीक आहे, ${n} चं प्रमाण बाकी ठेवलं.`],
+  });
   function t(key, ...args) {
     const entry = TEXT[key][{ hinglish: 0, en: 1, hi: 2, mr: 3 }[S.language]];
     return typeof entry === 'function' ? entry(...args) : entry;
@@ -319,7 +331,8 @@
   // A new name the model places in a category some supplier covers ("dragon fruit") joins the item list.
   function learn(raw) {
     const alias = N.norm(raw.name);
-    if (!alias || alias.length > 40 || !suppliers.some((s) => supplies(s, raw.category))) return null;
+    // The model names a category only for a real product, so it is kept even if no supplier sells it yet.
+    if (!alias || alias.length > 40 || !raw.category) return null;
     const name = raw.name.trim().replace(/^./, (c) => c.toUpperCase());
     const found = { name, en: name, hi: name, mr: name, category: raw.category, aliases: [alias], max: null, fuzzy: false,
       domain: raw.category === 'medicines' ? 'clinic' : S.profile.type,
@@ -330,8 +343,10 @@
   }
 
   function toDraft(raw) {
-    // The whole name must match a new item: "dragon fruit" is not some other fruit with a similar word.
-    const match = raw.name ? N.matchItem(raw.name, catalog) || learn(raw) : null;
+    // The whole name must match: "cherry tomatoes" is not Tamatar, nor "dragon fruit" some other fruit.
+    const found = raw.name ? N.matchItem(raw.name, catalog) : null;
+    const whole = found && found.start === 0 && found.end === N.norm(raw.name).split(' ').length;
+    const match = whole ? found : raw.name ? learn(raw) || (raw.category ? null : found) : null;
     if (!match) return null;
     const unit = raw.unit ? N.unitOf(N.norm(raw.unit)) || raw.unit : null;
     const qty = Number(raw.qty) > 0 ? Number(raw.qty) : null;
@@ -390,24 +405,164 @@
       flow.queue.shift();
       if (flow.kind === 'order') return orderOne(d, flow.supplier);
       commitAdd(d);
+      mark(d, 'added');
     }
+    if (flow.kind === 'add') finishBatch();
+  }
+
+  /* ---------- everything said in one sentence ---------- */
+  // S.batch = {at, orderNow, items:[draft + {bid, state}]}, state: 'held' (needs an answer), 'added', 'noqty'.
+  const BATCH_KEPT = 10 * 60 * 1000;
+  const batch = () => (S.batch && Date.now() - S.batch.at < BATCH_KEPT ? S.batch : null);
+  const mark = (d, state) => {
+    const saved = batch() && S.batch.items.find((x) => x.bid === d.bid);
+    if (saved) Object.assign(saved, d, { state });
+  };
+  const inState = (state) => (batch() ? S.batch.items.filter((d) => d.state === state) : []);
+  const clinicCheck = (d) => (S.mode === 'clinic' || item(d.name).domain === 'clinic') && !d.confirmed;
+  // Why an item cannot be saved without asking. A missing quantity alone is not a reason.
+  function doubtful(d) {
+    const info = item(d.name);
+    if (d.unsure || d.unitOptions || (d.options && d.options.length > 1) || clinicCheck(d) || (info.needsStrength && !d.strength)) return true;
+    if (!d.qty) return false;
+    const grams = d.unit === 'g' && info.unit === 'kg';
+    return (d.unit && !grams && d.unit !== info.unit && !d.unitOk) || (info.max && !grams && d.qty > info.max && !d.qtyOk);
+  }
+  function settle(d) { // fill in the usual unit, grams to kilos
+    const info = item(d.name);
+    if (d.unit === 'g' && info.unit === 'kg' && d.qty) Object.assign(d, { qty: d.qty / 1000, unit: 'kg' });
+    if (!d.unit && d.qty) d.unit = info.unit;
+    return d;
+  }
+  function addBlank(d) {
+    S.lastItem = d.name;
+    if (!S.list.some((e) => e.name === d.name && !e.qty)) {
+      S.list.push({ id: uid(), name: d.name, qty: null, unit: d.unit || item(d.name).unit, strength: d.strength, needed_by: d.needed_by, orderedQty: 0 });
+      log(L('Add: {0}', label(Object.assign({}, d, { qty: null }))));
+    }
+    mark(d, 'noqty');
+  }
+  const brief = (d) => {
+    const name = itemName(d.name);
+    const spoken = ['hi', 'mr'].includes(S.language) ? name : name.replace(/\b[A-Z](?=[a-z])/g, (c) => c.toLowerCase());
+    return `${spoken}${strengthText(d)} ${d.qty ? amount(d) : `(${t('howMuchMark')})`}`;
+  };
+  const summary = (items) => t('batchAdded', items.length, items.map(brief).join(', '));
+
+  // Everything is written down before anything is asked. What is clear is saved at once.
+  function addBatch(drafts, orderNow) {
+    const earlier = inState('held').filter((old) => !drafts.some((d) => d.name === old.name));
+    const items = drafts.map((d) => Object.assign(d, { bid: uid(), state: 'held' }));
+    S.batch = { at: Date.now(), orderNow, items: items.concat(earlier).map((d) => Object.assign({}, d)) };
+    const ready = items.filter((d) => !doubtful(d));
+    const single = items.length === 1;
+    ready.forEach((d) => {
+      settle(d);
+      if (!d.qty) return addBlank(d);
+      if (single) commitAdd(d);
+      else commitAdd(d, true);
+      mark(d, 'added');
+    });
+    if (!single && ready.length) say(summary(ready));
+    const held = items.filter(doubtful);
+    if (held.length) return advance({ kind: 'add', queue: held });
+    finishBatch();
+  }
+
+  // After the items: ask once about ordering, or else once about missing quantities.
+  function finishBatch() {
+    const b = batch();
+    if (!b) return;
+    const blank = inState('noqty').filter((d) => S.list.some((e) => e.name === d.name && !e.qty));
+    if (blank.length === 1 && b.items.length === 1) say(t('listedFirst', itemName(blank[0].name)));
+    if (b.orderNow !== 'no' && !b.askedOrder) {
+      b.askedOrder = true;
+      return askOrderAll();
+    }
+    if (blank.length && !b.askedQty) {
+      b.askedQty = true;
+      pending = { step: 'noqty', question: t('howMuch'), names: blank.map((d) => d.name) };
+      if (b.items.length === 1) say(pending.question);
+    }
+  }
+
+  function askOrderAll() {
+    if (!suppliers.length) return say(t('addSupplier'));
+    const { lines, notes } = orderLines();
+    if (notes.length) say(notes.join(' '));
+    if (!lines.length) return undefined;
+    pending = { step: 'send', lines, once: true, question: t('orderAll') };
+    return say(pending.question);
+  }
+
+  // "Jo bola wo karo": go ahead with what is known, without another question.
+  function proceed(text) {
+    const b = S.batch;
+    if (N.orderNow(text).negated) {
+      b.orderNow = 'no';
+      if (pending && pending.once) pending = null;
+    }
+    const open = [];
+    inState('held').forEach((d) => {
+      const info = item(d.name);
+      // Medicines still need their own "haan", and a strength is never guessed.
+      if (clinicCheck(d) || (info.needsStrength && !d.strength)) return open.push(d);
+      Object.assign(d, { unsure: false, unitOptions: null, qty: d.options ? null : d.qty, options: null, qtyOk: true, unitOk: true });
+      settle(d);
+      if (!d.qty) return addBlank(d);
+      commitAdd(d, true);
+      return mark(d, 'added');
+    });
+    b.askedQty = true; // not asked again
+    if (!pending || pending.step !== 'send') pending = null;
+    const done = b.items.filter((d) => d.state !== 'held');
+    if (done.length) say(summary(done));
+    const medicine = open.find((d) => d.qty && d.strength);
+    if (medicine) {
+      pending = { step: 'clinic', flow: { kind: 'add', queue: open }, question: t('correct', label(medicine)) };
+      open.sort((x) => (x === medicine ? -1 : 1));
+      return say(t('needsYes', label(medicine)));
+    }
+    if (open.length) return say(t('stillOpen', open.map((d) => itemName(d.name)).join(', ')));
+    if (b.orderNow !== 'no' && !b.askedOrder) {
+      b.askedOrder = true;
+      return askOrderAll();
+    }
+    if (b.orderNow === 'no' && N.orderNow(text).negated) say(t('noOrder'));
+    return undefined;
+  }
+
+  function readBack() {
+    const rows = sortedList().map((e) => `${label(e)}${e.needed_by ? t('by', dayLabel(e.needed_by)) : ''}${e.qty && e.orderedQty >= e.qty ? t('isOrdered') : ''}.`);
+    say(rows.length ? [t('count', rows.length), ...rows].join(' ') : t('emptyList'));
+    const open = inState('held');
+    if (open.length) say(t('stillOpen', open.map((d) => (d.qty ? label(d) : itemName(d.name))).join(', ')));
   }
 
   const sameEntry = (a, b) => a.name === b.name && (!b.strength || a.strength === b.strength);
   const findEntry = (d) => S.list.find((e) => sameEntry(e, d) && (!d.unit || e.unit === d.unit));
 
-  function commitAdd(d) {
+  function commitAdd(d, quiet) {
     S.lastItem = d.name;
+    const speak = (text) => { if (!quiet) say(text); };
+    // A line waiting for its quantity is filled in, not added again.
+    const waitingFor = S.list.find((e) => e.name === d.name && !e.qty);
+    if (waitingFor) {
+      Object.assign(waitingFor, { qty: d.qty, unit: d.unit, strength: d.strength || waitingFor.strength, needed_by: d.needed_by || waitingFor.needed_by });
+      speak(t('added', waitingFor));
+      log(L('Add: {0}', label(d)));
+      return;
+    }
     let entry = S.list.find((e) => e.name === d.name && e.unit === d.unit && e.strength === d.strength);
     if (entry) {
       entry.qty = round(entry.qty + d.qty);
       if (d.needed_by && (!entry.needed_by || d.needed_by < entry.needed_by)) entry.needed_by = d.needed_by;
-      say(t('nowTotal', entry));
+      speak(t('nowTotal', entry));
       log(L('Add: {0}', `${label(d)} (${amount(entry)})`));
     } else {
       entry = { id: uid(), name: d.name, qty: d.qty, unit: d.unit, strength: d.strength, needed_by: d.needed_by, orderedQty: 0 };
       S.list.push(entry);
-      say(t('added', entry));
+      speak(t('added', entry));
       log(L('Add: {0}', label(d)));
     }
   }
@@ -448,6 +603,9 @@
 
   /* the same actions by tapping */
   function tapped() {
+    undo = null;
+    understood = [];
+    S.batch = null;
     pending = null; // an order being prepared may include what just changed
     shown = [];
     save();
@@ -496,21 +654,33 @@
   const supplierByName = (name) => suppliers.find((s) => s.name === name);
   const lineText = (l) => t('line', label(l), l.supplier);
 
-  function orderList(preferred) {
-    const open = S.list.filter((e) => e.qty > e.orderedQty);
-    if (!open.length) return say(t(S.list.length ? 'allOrdered' : 'emptyList'));
-    if (!suppliers.length) return say(t('addSupplier'));
+  // Every line still to be ordered, with notes on what has to be left out.
+  function orderLines(preferred, prepared = []) {
     const lines = [];
     const missing = [];
-    open.forEach((e) => {
-      const x = Object.assign({}, e, { qty: round(e.qty - e.orderedQty) });
+    S.list.filter((e) => e.qty > e.orderedQty).forEach((e) => {
+      const queued = prepared.filter((l) => sameEntry(e, l) && l.unit === e.unit).reduce((sum, l) => sum + l.qty, 0);
+      const x = Object.assign({}, e, { qty: round(e.qty - e.orderedQty - queued) });
+      if (x.qty <= 0) return;
       const choices = choicesFor(x);
-      if (!choices.length) return missing.push(t('noSupplier', itemName(e.name)));
-      lines.push(orderLine(x, choices.find((c) => c.name === preferred) || choices[0]));
+      if (!choices.length) return missing.push(itemName(e.name));
+      const chosen = (picked[e.id] && choices.find((c) => c.name === picked[e.id])) || choices.find((c) => c.name === preferred) || choices[0];
+      lines.push(Object.assign(orderLine(x, chosen), { entry: e.id }));
     });
-    if (!lines.length) return say(missing.join(' '));
+    const blank = S.list.filter((e) => !e.qty).map((e) => itemName(e.name));
+    const unsold = missing.length ? [t('noSupplier', missing.join(', '))] : [];
+    return { lines, notes: [...unsold, ...(blank.length ? [t('noQtyOrder', blank.join(', '))] : [])] };
+  }
+
+  function orderList(preferred) {
+    const open = S.list.some((e) => e.qty > e.orderedQty);
+    const blank = S.list.some((e) => !e.qty);
+    if (!open && !blank) return say(t(S.list.length ? 'allOrdered' : 'emptyList'));
+    if (!suppliers.length) return say(t('addSupplier'));
+    const { lines, notes } = orderLines(preferred);
+    if (!lines.length) return say(notes.join(' '));
     pending = { step: 'send', lines };
-    say([t('count', lines.length), ...lines.map(lineText), ...missing, t('confirmOrder')].join(' '));
+    say([t('count', lines.length), ...lines.map(lineText), ...notes, t('confirmOrder')].join(' '));
   }
 
   // Each item goes to the supplier it was added under; naming another one overrides that.
@@ -582,21 +752,24 @@
     log(L('Order bheja: {0}', order.supplier));
   }
 
+  function buildOrder(name, mine) {
+    const supplier = supplierByName(name);
+    const website = supplier.contact.whatsapp ? null : supplier.contact.website;
+    return {
+      id: uid(), supplier: name, items: mine.map((l) => Object.assign({}, l)), at: Date.now(),
+      status: website ? 'website' : 'whatsapp', website,
+      phone: supplier.contact.whatsapp === 'demo' ? null : supplier.contact.whatsapp,
+      message: supplierMessage(supplier, mine),
+    };
+  }
+
   // After "haan" each order waits for one tap: WhatsApp or the website opens with it, and the person sends it.
   function prepare() {
     const { lines } = pending;
     pending = null; // a second "haan" must not create the orders twice
     const orders = [...new Set(lines.map((l) => l.supplier))].map((name) => {
-      const mine = lines.filter((l) => l.supplier === name);
-      const supplier = supplierByName(name);
-      const website = supplier.contact.whatsapp ? null : supplier.contact.website;
-      const order = {
-        id: uid(), supplier: name, items: mine.map((l) => Object.assign({}, l)), at: Date.now(),
-        status: website ? 'website' : 'whatsapp', website,
-        phone: supplier.contact.whatsapp === 'demo' ? null : supplier.contact.whatsapp,
-        message: supplierMessage(supplier, mine),
-      };
-      log(L(website ? 'Website pe order karna hai: {0}' : 'WhatsApp pe bhejna hai: {0}', name));
+      const order = buildOrder(name, lines.filter((l) => l.supplier === name));
+      log(L(order.website ? 'Website pe order karna hai: {0}' : 'WhatsApp pe bhejna hai: {0}', name));
       return order;
     });
     S.orders.unshift(...orders);
@@ -611,6 +784,8 @@
 
   /* ---------- answering a pending question ---------- */
   function cancel() {
+    const held = pending && pending.flow ? pending.flow.queue : pending && pending.step === 'batch' ? inState('held') : [];
+    held.forEach((d) => mark(d, 'dropped'));
     pending = null;
     say(t('cancelled'));
   }
@@ -629,6 +804,30 @@
     const draft = p.flow && p.flow.queue[0];
     const sameItem = !names.length || (draft && names.every((n) => n === draft.name));
 
+    if (p.step === 'noqty') {
+      const waiting = p.names.filter((n) => S.list.some((e) => e.name === n && !e.qty));
+      if (yn === 'no') { pending = null; waiting.forEach((n) => say(t('leftBlank', itemName(n)))); return true; }
+      const together = N.has(N.norm(text), ['dono', 'sab', 'both', 'all', 'each', 'दोनों', 'सब']);
+      const targets = names.length ? waiting.filter((n) => names.includes(n)) : waiting.length === 1 || together ? waiting : [];
+      if (!short || !amt.qty || !targets.length || names.some((n) => !waiting.includes(n))) return false;
+      pending = null;
+      targets.forEach((n) => {
+        const info = item(n);
+        const d = settle({ name: n, qty: amt.qty, unit: amt.unit || info.unit, strength: null, needed_by: null });
+        const saved = inState('noqty').find((x) => x.name === n);
+        // An unusual amount or unit is still checked.
+        if (doubtful(d)) { advance({ kind: 'add', queue: [Object.assign(d, { bid: saved && saved.bid })] }); return; }
+        commitAdd(d);
+        if (saved) mark(Object.assign(saved, d), 'added');
+      });
+      const left = waiting.filter((n) => !targets.includes(n));
+      if (!pending && left.length) pending = { step: 'noqty', question: p.question, names: left };
+      return true;
+    }
+
+    // Items the model was unsure it had heard: "haan" saves them.
+    if (p.step === 'batch' && yn === 'yes') { proceed(text); return true; }
+
     if (yn === 'no' && p.step !== 'item') { cancel(); return true; }
 
     switch (p.step) {
@@ -638,7 +837,16 @@
         return false;
       case 'qty': {
         if (!short || !sameItem || (amt.qty === null && !amt.options)) return false;
-        if (amt.options) { say(p.question); return true; }
+        if (amt.options) { // not asked a second time
+          if (p.flow.kind !== 'add' || clinicCheck(draft)) return false;
+          p.flow.queue.shift();
+          Object.assign(draft, { qty: null, options: null });
+          addBlank(draft);
+          say(t('leftBlank', itemName(draft.name)));
+          pending = null;
+          advance(p.flow);
+          return true;
+        }
         Object.assign(draft, { qty: amt.qty, qtyOk: true, options: null, unit: amt.unit || draft.unit });
         advance(p.flow);
         return true;
@@ -686,13 +894,14 @@
       })),
       chat: S.chat.slice(-8).map((c) => ({ user: c.me, app: c.bot })),
       pending: pending && { step: pending.step, question: pending.question, item: pending.flow && pending.flow.queue[0] && pending.flow.queue[0].name },
+      batch: (batch() ? S.batch.items : []).map((d) => ({ name: d.name, qty: d.qty, unit: d.unit, state: d.state })),
     };
     try {
       const response = await fetch('/api/parse', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ text, context }),
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(10000),
       });
       if (response.ok) return await response.json();
     } catch { /* fall back to the on-device parser */ }
@@ -705,27 +914,45 @@
     // While an order waits for its yes, anything unclear repeats the question.
     const unclear = () => {
       say(result.confidence > 0 && result.reply ? result.reply : t('garbled'));
-      if (pending && pending.step === 'send') say(t('yesOrNo'));
+      if (pending && pending.step === 'send' && !pending.once) say(t('yesOrNo'));
     };
 
     // A question changes nothing. An open question is asked again, so the next "haan" answers it.
     if (intent === 'answer' && result.reply) {
       say(result.reply);
-      if (pending) say(pending.step === 'send' ? t('yesOrNo') : pending.question);
+      // An order waiting for "haan" is pointed out; other questions are not repeated.
+      if (pending && pending.step === 'send' && !pending.once) say(t('yesOrNo'));
       return;
     }
-    if (clarify && clarify.type === 'unknown_item') return say(t('unknown'));
+    const several = (result.items || []).length > 1;
+    if (clarify && clarify.type === 'unknown_item' && !several) return say(t('unknown'));
     const itemIntent = ['add', 'order_one', 'received'].includes(intent);
-    if (!(result.confidence >= 0.7) && !(clarify && itemIntent)) return unclear();
+    // "Order mat karna" never starts an order, whatever the model says.
+    if (['order_list', 'order_one'].includes(intent) && N.orderNow(text).value === 'no' && N.orderNow(text).negated && !several) return say(t('noOrder'));
+    if (!(result.confidence >= 0.7) && !(clarify && itemIntent)) {
+      // Items the model is unsure of are kept, so "jo bola wo karo" can save them. Nothing is listed yet.
+      const kept = ['add', 'unclear'].includes(intent) ? (result.items || []).map(toDraft).filter(Boolean) : [];
+      if (kept.length && result.reply) {
+        S.batch = { at: Date.now(), orderNow: result.order_now || 'no', items: kept.map((d) => Object.assign(d, { bid: uid(), state: 'held' })) };
+        pending = { step: 'batch', question: result.reply };
+      }
+      return unclear();
+    }
 
     if (itemIntent) {
       const raw = (result.items || []).map((r) => Object.assign({}, r));
       // The on-device parser reports doubt per item; the model reports it once.
-      if (clarify && raw[0] && !raw.some((r) => r.options)) {
-        if (clarify.type === 'qty') Object.assign(raw[0], { qty: null, options: clarify.options });
-        if (clarify.type === 'unit' && clarify.options.length > 1) raw[0].unitOptions = clarify.options.slice(0, 2).map((u) => N.unitOf(N.norm(u)) || u);
+      // With several items the doubt belongs to the one missing that value, never to a clear one.
+      const doubted = raw.length === 1 ? raw[0] : raw.find((r) => (clarify && clarify.type === 'unit' ? !r.unit : !r.qty));
+      if (clarify && doubted && !raw.some((r) => r.options)) {
+        if (clarify.type === 'qty') Object.assign(doubted, { qty: null, options: clarify.options });
+        if (clarify.type === 'unit' && clarify.options.length > 1) doubted.unitOptions = clarify.options.slice(0, 2).map((u) => N.unitOf(N.norm(u)) || u);
       }
       const drafts = raw.map(toDraft);
+      // "dono 2 kg" is also read on the phone, in case the model gave it to only one of the two.
+      N.parseLocal(text, catalog, suppliers, new Date()).items.filter((i) => i.shared).forEach((i) => {
+        drafts.filter((d) => d && d.name === i.name && !d.qty && !d.options).forEach((d) => Object.assign(d, { qty: i.qty, unit: i.unit }));
+      });
       if (clarify && clarify.type === 'item') {
         const doubted = N.matchItem(clarify.options[0] || '', catalog);
         drafts.forEach((d) => { if (d && (!doubted || d.name === doubted.item.name)) d.unsure = true; });
@@ -733,13 +960,26 @@
       // A medicine strength the speaker did say must never be dropped.
       if (drafts.length === 1 && drafts[0] && !drafts[0].strength) drafts[0].strength = N.parseAmount(text).strength;
       if (!drafts.length) return unclear();
-      if (drafts.some((d) => !d)) return say(t('unknown'));
+      const known = drafts.filter(Boolean);
+      if (!known.length) return say(t('unknown'));
+      const lost = raw.filter((r, i) => !drafts[i]).map((r) => r.name);
+      const held = pending;
       pending = null;
-      const kind = intent === 'order_one' ? 'order' : intent;
       const named = N.matchSupplier(result.supplier || '', suppliers);
       // Ordering is one item at a time; several at once go to the list first.
-      if (kind === 'order' && drafts.length > 1) return advance({ kind: 'add', queue: drafts });
-      return advance({ kind, queue: drafts, supplier: named && named.name });
+      if (intent === 'add' || (intent === 'order_one' && known.length > 1)) {
+        if (lost.length) say(t('notUnderstood', lost.join(', ')));
+        // Ordering is only asked about when the sentence itself mentions it.
+        const ordering = result.order_now === 'unclear' && N.orderNow(text).value === 'no' && !N.orderNow(text).negated ? 'no' : result.order_now;
+        addBatch(known, intent === 'order_one' ? 'yes' : ordering || 'no');
+        // An order that was waiting for "haan" keeps waiting, now with what was just filled in.
+        if (!pending && held && held.step === 'send' && held.once) {
+          const { lines } = orderLines();
+          if (lines.length) pending = Object.assign({}, held, { lines });
+        }
+        return undefined;
+      }
+      return advance({ kind: intent === 'order_one' ? 'order' : intent, queue: known, supplier: named && named.name });
     }
 
     switch (intent) {
@@ -749,12 +989,9 @@
         pending = null;
         return names.forEach(remove);
       }
-      case 'list': {
-        pending = null;
-        if (!S.list.length) return say(t('emptyList'));
-        const rows = sortedList().map((e) => `${label(e)}${e.needed_by ? t('by', dayLabel(e.needed_by)) : ''}${e.orderedQty >= e.qty ? t('isOrdered') : ''}.`);
-        return say([t('count', rows.length), ...rows].join(' '));
-      }
+      case 'list':
+        if (pending && pending.step === 'send') pending = null;
+        return readBack();
       case 'order_list':
         pending = null;
         return orderList(result.supplier);
@@ -780,13 +1017,17 @@
   async function handle(text) {
     replies = [];
     shown = [];
+    const before = JSON.parse(JSON.stringify(S.list));
 
     if (!/[a-z0-9ऀ-ॿ]/i.test(text)) say(t('garbled'));
     else if (N.mode(text) && !N.isQuestion(text)) setMode(N.mode(text));
     else if (N.tab(text)) showTab(N.tab(text), true);
+    else if (N.isReadBack(text)) readBack(); // reading changes nothing, so an open question stays open
+    else if (batch() && N.isProceed(text, catalog)) proceed(text);
     else if (!(pending && await answer(text))) act(await parse(text), text);
 
     const reply = replies.join(' ') || t('garbled');
+    noteChanges(before);
     S.chat = [...S.chat, { at: Date.now(), me: text || '…', bot: reply }].slice(-50);
     showChat();
     save();
@@ -803,6 +1044,9 @@
     $('heard').hidden = false;
     $('reply').textContent = '';
     $('actions').replaceChildren();
+    understood = [];
+    renderUnderstood();
+    $('transcript').classList.toggle('long', clean.length > 60);
     setState('thinking');
     showLatest();
     busy = busy.then(() => handle(clean)).catch((error) => {
@@ -826,6 +1070,7 @@
     $('heard').hidden = !last;
     if (!last) return greet();
     $('transcript').textContent = last.me;
+    $('transcript').classList.toggle('long', last.me.length > 60);
     $('reply').textContent = last.bot;
     $('reply').classList.toggle('long', last.bot.length > 80);
   }
@@ -842,6 +1087,9 @@
     shown = [];
     S.chat = [];
     S.lastItem = null;
+    S.batch = null;
+    understood = [];
+    undo = null;
     stopSpeaking();
     save();
     render();
@@ -910,7 +1158,9 @@
 
   function showTab(name, spoken) {
     document.querySelectorAll('[data-view]').forEach((v) => { v.hidden = v.dataset.view !== name; });
-    document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === name ? 'page' : 'false'));
+    document.querySelectorAll('nav [data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === name ? 'page' : 'false'));
+    document.body.dataset.screen = name;
+    if (name !== 'bolo') stopListening();
     if (name !== 'setup') { editingSupplier = false; renderSuppliers(); }
     window.scrollTo(0, 0);
     if (name === 'bolo' && !spoken) showLatest();
@@ -978,6 +1228,140 @@
     return [[L(order.website ? 'Website pe bhejo' : 'WhatsApp pe bhejo'), 'warn']];
   }
 
+  /* ---------- home: what has to be ordered ---------- */
+  let filter = 'open';
+  let openCard = null; // the list entry whose buttons are showing
+  const isOpen = (e) => !e.qty || e.qty > e.orderedQty;
+  function bilingual(e) {
+    const main = itemName(e.name) + strengthText(e);
+    const other = S.language === 'en' ? e.name : item(e.name).en;
+    return other && other.toLowerCase() !== itemName(e.name).toLowerCase() ? `${main} · ${other}` : main;
+  }
+  function tagFor(e) {
+    if (!e.qty) return [L('qty baaki'), ''];
+    if (!isOpen(e)) return [L('Order ho gaya'), 'ok'];
+    if (!e.needed_by) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = Math.round((new Date(e.needed_by + 'T00:00:00') - today) / 86400000);
+    if (days <= 0) return [L('Aaj'), 'urgent'];
+    return [days === 1 ? L('Kal') : L('{0} din', days), days === 1 ? 'urgent' : ''];
+  }
+
+  function itemCard(e) {
+    const tag = tagFor(e);
+    const need = !e.qty ? L('Kitna?') : isOpen(e) ? L('{0} chahiye', amount(Object.assign({}, e, { qty: round(e.qty - e.orderedQty) }))) : amount(e);
+    const details = [need, e.orderedQty > 0 && isOpen(e) && L('{0} order hua', e.orderedQty), e.needed_by && L('{0} tak', dayLabel(e.needed_by))].filter(Boolean).join(', ');
+    return el('div', { class: 'item-card card-entry' },
+      el('button', { type: 'button', class: 'item-main', 'aria-expanded': String(openCard === e.id), onclick: () => { openCard = openCard === e.id ? null : e.id; renderHome(); } },
+        el('span', {}, el('strong', {}, bilingual(e)), el('small', {}, details)),
+        tag && el('span', { class: `tag ${tag[1]}` }, tag[0])),
+      openCard === e.id && el('div', { class: 'buttons' },
+        e.orderedQty > 0 && button(L('Aa gaya'), () => {
+          replies = [];
+          receive(e.name);
+          tapped();
+        }, 'small'),
+        button(L('Delete'), () => deleteEntry(e), 'secondary small')));
+  }
+
+  function renderHome() {
+    const open = S.list.filter(isOpen);
+    const ordered = S.list.filter((e) => e.orderedQty > 0);
+    const shownList = { open, ordered, all: S.list }[filter];
+    $('today').textContent = ` · ${new Date().toLocaleDateString(LOCALE[S.language], { weekday: 'long' })}`;
+    $('headline').textContent = !S.list.length ? L('List khali hai') : !open.length ? L('Sab order ho gaya') : L(open.length === 1 ? '{0} cheez order karni hai' : '{0} cheezein order karni hain', open.length);
+    $('filters').replaceChildren(...[['open', 'Baaki', open], ['ordered', 'Ordered', ordered], ['all', 'Sab', S.list]].map(([key, text, rows]) => el('button', {
+      type: 'button', 'data-filter': key, 'aria-pressed': String(filter === key), onclick: () => { filter = key; renderHome(); },
+    }, `${L(text)} (${rows.length})`)));
+    const rows = sortedList().filter((e) => shownList.includes(e));
+    $('list').replaceChildren(...(rows.length ? rows.map(itemCard)
+      : [empty(S.list.length ? L('Yahan kuch nahi') : L('Neeche mic dabaake boliye kya chahiye.'))]));
+    $('list-count').textContent = open.length || '';
+    const first = suppliers.flatMap((s) => s.items)[0] || { name: 'Tamatar', unit: 'kg' };
+    $('hint').textContent = L('“5 {0} {1} Friday tak chahiye”', unitName(first.unit, 5), itemName(first.name).toLowerCase());
+  }
+
+  /* ---------- order bhejo: one block per supplier ---------- */
+  let picked = {}; // list entry id -> supplier chosen with "Badlo"
+  let changing = null; // the supplier block whose alternatives are showing
+  function renderDrafts() {
+    const prepared = S.orders.filter(waiting).flatMap((o) => o.items);
+    const { lines, notes } = S.profile && suppliers.length ? orderLines(undefined, prepared) : { lines: [], notes: [] };
+    const blocks = [...new Set(lines.map((l) => l.supplier))].map((name) => {
+      const mine = lines.filter((l) => l.supplier === name);
+      const supplier = supplierByName(name);
+      const order = buildOrder(name, mine.map(({ entry, ...line }) => line));
+      const others = suppliers.filter((s) => s !== supplier && mine.some((l) => offerFor(s, l)));
+      const send = el('a', {
+        class: 'button accent send', href: orderLink(order), target: '_blank', rel: 'noopener noreferrer',
+        // The tap, after reading the preview, is the person's yes. They still press send in WhatsApp.
+        onclick: () => {
+          if (order.website) copy(order.message);
+          setTimeout(() => {
+            if (S.orders.some((o) => o.id === order.id)) return;
+            order.at = Date.now();
+            S.orders.unshift(order);
+            commitOrder(order);
+            S.batch = null;
+            tapped();
+          }, 0);
+        },
+      }, L(order.website ? 'Website kholo' : 'WhatsApp pe bhejo'));
+      return el('div', { class: 'draft' },
+        el('div', { class: 'who' }, el('span', { class: 'avatar', 'aria-hidden': 'true' }, name.charAt(0).toUpperCase()),
+          el('div', {}, el('strong', {}, name), el('small', {}, contactText(supplier))),
+          others.length ? el('button', { type: 'button', class: 'button secondary small', onclick: () => { changing = changing === name ? null : name; renderDrafts(); } }, L('Badlo')) : null),
+        changing === name && others.map((other) => button(other.name, () => {
+          mine.filter((l) => offerFor(other, l)).forEach((l) => { picked[l.entry] = other.name; });
+          changing = null;
+          pending = null;
+          save();
+          render();
+        }, 'secondary')),
+        el('div', { class: 'card' }, mine.map((l) => el('div', {}, el('strong', {}, itemName(l.name) + strengthText(l)),
+          el('small', {}, [amount(l), l.needed_by && L('{0} tak', dayLabel(l.needed_by))].filter(Boolean).join(' · '))))),
+        el('div', { class: 'preview' }, el('small', { class: 'eyebrow' }, L(order.website ? 'Yeh order copy hoga' : 'WhatsApp pe yeh jayega')), el('p', {}, order.message)),
+        send);
+    });
+    $('drafts').replaceChildren(...blocks, ...notes.map((n) => el('p', { class: 'empty' }, n)));
+    if (!blocks.length && !notes.length) $('drafts').replaceChildren(empty(L('Bhejne ke liye kuch nahi')));
+  }
+
+  /* ---------- listening: what was understood from the last sentence ---------- */
+  let understood = []; // list lines changed by the last sentence, then any still waiting
+  let undo = null; // the list as it was before the last sentence that added something
+  function noteChanges(before) {
+    const old = new Map(before.map((e) => [e.id, e]));
+    const changed = S.list.filter((e) => { const was = old.get(e.id); return !was || was.qty !== e.qty || was.unit !== e.unit; });
+    const held = inState('held').map((d) => Object.assign({ held: true }, d));
+    understood = changed.length ? changed.concat(held) : [];
+    if (changed.length) undo = { list: before, orders: S.orders.length };
+  }
+  function renderUnderstood() {
+    const box = $('understood');
+    box.hidden = !understood.length;
+    if (!understood.length) return box.replaceChildren();
+    return box.replaceChildren(el('small', {}, L('Maine yeh samjha')), ...understood.map((e) => el('div', { class: 'got' },
+      el('div', {}, el('strong', {}, itemName(e.name) + strengthText(e)),
+        el('small', {}, e.held ? L('Sawaal baaki') : e.needed_by ? L('{0} tak', dayLabel(e.needed_by)) : L('List mein'))),
+      el('span', {}, amount(e)))), el('p', {}, L('Galat hai? “Phir se” dabaake dobara bolo.')));
+  }
+  // "Phir se": take back what the last sentence added, and listen again.
+  function takeBack() {
+    if (undo && S.orders.length === undo.orders) {
+      S.list = undo.list;
+      S.batch = null;
+      pending = null;
+      log(L('Phir se: pichla hata diya'));
+      $('reply').textContent = L('Pichla hata diya. Dobara boliye.');
+    }
+    undo = null;
+    understood = [];
+    save();
+    render();
+  }
+
   /* ---------- suppliers tab and profile ---------- */
   function supplierChanged() {
     pending = null; // an order being prepared may use old items
@@ -1029,6 +1413,20 @@
       ...(cards.length ? cards : [empty(L('Abhi koi supplier nahi. Pehla jodiye.'))]));
   }
 
+  const languagePicker = () => el('div', { class: 'segment', role: 'group', 'aria-label': L('Bhasha') }, Object.entries(window.I18N.LANGUAGES).map(([key, text]) => el('button', {
+    type: 'button', 'data-language': key, 'aria-pressed': String(S.language === key),
+    onclick: () => {
+      S.language = key;
+      save();
+      window.location.reload();
+    },
+  }, text)));
+  function openLanguages() {
+    const sheet = $('sheet');
+    sheet.replaceChildren(el('div', { class: 'stack' }, el('h3', {}, L('Bhasha')), languagePicker(), button(L('Band karo'), () => sheet.close())));
+    sheet.showModal();
+  }
+
   function openProfile() {
     const sheet = $('sheet');
     const { profile } = S;
@@ -1043,14 +1441,7 @@
         $('reply').textContent = replies.join(' ');
       },
     }, L(text))));
-    const languages = el('div', { class: 'segment', role: 'group', 'aria-label': L('Bhasha') }, Object.entries(window.I18N.LANGUAGES).map(([key, text]) => el('button', {
-      type: 'button', 'data-language': key, 'aria-pressed': String(S.language === key),
-      onclick: () => {
-        S.language = key;
-        save();
-        window.location.reload();
-      },
-    }, text)));
+    const languages = languagePicker();
     const others = otherAccounts();
     const online = cloud();
     sheet.replaceChildren(el('div', { class: 'stack' },
@@ -1076,20 +1467,9 @@
     renderActions();
     renderSuppliers();
 
-    $('list').replaceChildren(...(S.list.length ? sortedList().map((e) => el('div', { class: 'card' },
-      el('div', { class: 'entry' },
-        el('div', {}, el('strong', {}, itemName(e.name) + strengthText(e)), el('small', {}, e.needed_by ? L('{0} tak', dayLabel(e.needed_by)) : L('Koi date nahi'))),
-        el('div', { class: 'qty' }, el('strong', {}, amount(e)),
-          e.orderedQty > 0 && el('span', { class: 'badge ok' }, e.orderedQty >= e.qty ? L('Order ho gaya') : L('{0} order hua', e.orderedQty)))),
-      el('div', { class: 'buttons' },
-        e.orderedQty > 0 && button(L('Aa gaya'), () => {
-          replies = [];
-          receive(e.name);
-          tapped();
-        }, 'small'),
-        button(L('Delete'), () => deleteEntry(e), 'secondary small'))))
-      : [empty(L('List khali hai. Bolo tab mein boliye kya chahiye.'))]));
-    $('list-count').textContent = S.list.length || '';
+    renderHome();
+    renderDrafts();
+    renderUnderstood();
 
     const orders = S.orders.map((o) => el('div', { class: 'card order' },
       el('div', { class: 'line' }, el('strong', {}, o.supplier), el('span', {}, badge(o).map(([text, kind]) => el('span', { class: `badge ${kind}` }, text)))),
@@ -1111,45 +1491,81 @@
     box.addEventListener('focus', () => { stopSpeaking(); setState('listening'); });
     box.addEventListener('blur', () => { if (!box.value.trim() && document.body.dataset.state === 'listening') setState(pending ? 'ask' : 'idle'); });
     const dictation = autoSubmit(box, submit, () => { stopSpeaking(); setState('listening'); });
-    $('again').addEventListener('click', () => { dictation.clear(); box.focus(); setState('listening'); });
+    $('again').addEventListener('click', () => {
+      stopListening();
+      dictation.clear();
+      takeBack();
+      box.focus();
+      setState('listening');
+    });
+  }
+
+  let recording = null;
+  let discard = false;
+  function stopListening() {
+    if (!recording) return;
+    discard = true;
+    recording.stop();
+  }
+  const micText = () => { $('mic').textContent = L(recording ? 'Rok do' : 'Dabaake bolo'); };
+  function startListening() {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition || recording) return;
+    stopSpeaking();
+    $('box').blur();
+    const recognition = new Recognition();
+    recognition.lang = { en: 'en-IN', mr: 'mr-IN' }[S.language] || 'hi-IN';
+    recognition.interimResults = true;
+    recognition.continuous = true; // pauses between items must not cut a long sentence
+    let heard = '';
+    let failed = null;
+    discard = false;
+    recognition.onresult = (event) => {
+      heard = Array.from(event.results).map((r) => r[0].transcript).join(' ');
+      $('box').value = heard;
+    };
+    recognition.onerror = (event) => { failed = event.error; };
+    recognition.onend = () => {
+      recording = null;
+      micText();
+      $('box').value = '';
+      if (discard) return setState(pending ? 'ask' : 'idle');
+      if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(failed)) {
+        $('reply').textContent = L('Mic nahi chala. Box mein Wispr se boliye.');
+        return setState('idle');
+      }
+      return heard.trim() ? submit(heard) : setState(pending ? 'ask' : 'idle');
+    };
+    try {
+      recognition.start();
+      recording = recognition;
+      micText();
+      setState('listening');
+    } catch { setState('idle'); }
+  }
+  const finishListening = () => { if (recording) recording.stop(); };
+
+  // Held: records until released. Tapped: the mic button toggles; the big button only opens the screen.
+  function holdable(button, onTap) {
+    let timer = null;
+    let held = false;
+    button.addEventListener('pointerdown', () => {
+      held = false;
+      if (recording) return;
+      timer = setTimeout(() => { held = true; showTab('bolo'); startListening(); }, 350);
+    });
+    const release = () => { clearTimeout(timer); if (held) finishListening(); };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    button.addEventListener('contextmenu', (e) => e.preventDefault());
+    button.addEventListener('click', () => { if (!held) onTap(); });
   }
 
   function setupMic() {
-    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const mic = $('mic');
-    if (!Recognition) return;
-    mic.hidden = false;
-    let active = null;
-    mic.addEventListener('click', () => {
-      if (active) return active.stop();
-      stopSpeaking();
-      $('box').blur();
-      const recognition = new Recognition();
-      recognition.lang = { en: 'en-IN', mr: 'mr-IN' }[S.language] || 'hi-IN';
-      recognition.interimResults = true;
-      let heard = '';
-      let failed = null;
-      recognition.onresult = (event) => {
-        heard = Array.from(event.results).map((r) => r[0].transcript).join(' ');
-        $('box').value = heard;
-      };
-      recognition.onerror = (event) => { failed = event.error; };
-      recognition.onend = () => {
-        active = null;
-        mic.textContent = L('Browser mic');
-        $('box').value = '';
-        if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(failed)) {
-          $('reply').textContent = L('Mic nahi chala. Box mein Wispr se boliye.');
-          setState('idle');
-        } else submit(heard);
-      };
-      try {
-        recognition.start();
-        active = recognition;
-        mic.textContent = L('Rok do');
-        setState('listening');
-      } catch { setState('idle'); }
-    });
+    holdable($('hold'), () => {});
+    if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) return;
+    $('mic').hidden = false;
+    holdable($('mic'), () => (recording ? finishListening() : startListening()));
   }
 
   /* ---------- setup, then the main screens ---------- */
@@ -1175,11 +1591,11 @@
     refresh();
     delete document.body.dataset.setup;
     $('board-name').textContent = S.profile.business;
-    showTab('bolo');
+    $('box').disabled = false;
+    showTab(pending ? 'bolo' : 'list');
     render();
     showChat();
     setState(pending ? 'ask' : 'idle');
-    $('box').disabled = false;
     showLatest();
   }
 
@@ -1236,6 +1652,7 @@
     fetch('/api/demo').then((r) => r.json()).then((d) => { demoNumber = d.number || ''; render(); }).catch(() => {});
     document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
     $('profile').addEventListener('click', openProfile);
+    $('language').addEventListener('click', openLanguages);
     document.addEventListener('pointerdown', unlockSound, { once: true });
     setupBox();
     setupMic();

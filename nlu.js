@@ -113,6 +113,9 @@
     return found[0] || null;
   }
 
+  const list = (words) => words.split(' ').map((w) => w.normalize('NFC').replace(/\u093c/g, ''));
+  const ALL = list('sab saare saari sare sari sara saara all सब सारे सारी सारा');
+
   /* Quantity, unit, strength. "500 mg" is a strength, never a quantity. */
   function parseAmount(text) {
     let t = norm(text);
@@ -126,6 +129,8 @@
     const candidates = [];
     words.forEach((w, i) => {
       const unit = unitOf(words[i + 1] || '');
+      // "saare aath" means all eight things, not 8 of one.
+      if (!unit && ALL.includes(words[i - 1] || '')) return;
       let qty = null;
       let options = null;
       if (/^\d+(\.\d+)?$/.test(w)) qty = Number(w);
@@ -170,6 +175,35 @@
     const day = WEEKDAYS.findIndex((names) => has(t, names));
     if (day >= 0) return plus(((day - (today || new Date()).getDay() + 6) % 7) + 1);
     return null;
+  }
+
+  /* ---- ordering words: "order karo" is a yes, "order mat karna" a no, both together unclear ---- */
+  const ORDER = '(?:order|ऑर्डर|आर्डर)';
+  const NOT = '(?:nahi|nahin|mat|nako|नहीं|नही|मत|नको|नका)';
+  const NEGATED = new RegExp(`(?:${ORDER} (?:abhi |अभी )?${NOT}(?: (?:karna|karo|kar|karni|करना|करो|कर|करायची))?)|(?:(?:mat|मत|don t|do not|dont) ${ORDER})`, 'g');
+  const plain = (text) => norm(text).replace(/[,:\-–]/g, ' ').replace(/\s+/g, ' ').trim();
+  function orderNow(text) {
+    const t = plain(text);
+    const negated = (t.match(NEGATED) || []).length > 0;
+    const wanted = has(t.replace(NEGATED, ' '), ['order', 'ऑर्डर', 'आर्डर', 'mangao', 'mangwao', 'मंगाओ', 'मंगवाओ']);
+    return { negated, value: wanted ? (negated ? 'unclear' : 'yes') : 'no' };
+  }
+
+  /* "padh ke sunao": read back what has been said and saved. */
+  const isReadBack = (text) => !/\d/.test(norm(text)) && has(plain(text), ['sunao', 'suna do', 'sunaiye', 'padho', 'padh ke', 'padhke', 'padh do', 'read back', 'read it', 'read the list', 'सुनाओ', 'सुना दो', 'पढ़ो', 'पढ़ के', 'पढ़के', 'वाचा', 'वाचून']);
+
+  /* "jo bola wo karo", "sab add kar do", "saare aath kar do": go ahead with what is already known.
+     It never answers an order confirmation. */
+  function isProceed(text, catalog) {
+    const t = plain(text);
+    const rest = t.replace(NEGATED, ' ');
+    if (findItems(rest, catalog).found.length || isReadBack(text)) return false;
+    if (parseAmount(rest).unit) return false; // "sab 2 kg" is a quantity
+    if (has(rest, ['order', 'ऑर्डर', 'आर्डर', 'bhejo', 'bhej do', 'mangao', 'delete', 'remove', 'hatao', 'hata do', 'aa gaya', 'kya', 'क्या', 'haan', 'हाँ', 'हां'])) return false;
+    const said = /(?:^| )(?:jo|jitna|jitne|जो|जितना|जितने) .{0,24}?(?:bola|kaha|bataya|बोला|कहा|बताया)/.test(t);
+    const all = has(t, ALL.concat(['sabko', 'सबको', 'dono', 'दोनों']));
+    const doIt = has(t, ['add', 'ऐड', 'ad', 'karo', 'kar do', 'kardo', 'kar dijiye', 'daal do', 'dal do', 'daalo', 'jodo', 'jod do', 'likh do', 'करो', 'कर दो', 'डाल दो', 'डालो', 'जोड़ो', 'जोड़ दो', 'लिख दो', 'टाका']);
+    return (said && (doIt || all)) || (all && doIt);
   }
 
   /* ---- short replies, decided without the model ---- */
@@ -230,6 +264,9 @@
     const numberFirst = found.length > 0 && parseAmount(words.slice(0, found[0].start).join(' ')).qty !== null;
     const cuts = found.slice(1).map((next, i) => {
       const gap = words.slice(found[i].end, next.start);
+      // A dash separates entries ("cherry tomato, 1 kg - cheeni, 5 kg"), so it wins over a comma.
+      const dash = gap.findIndex((w) => w === '-' || w === '–');
+      if (dash >= 0) return found[i].end + dash;
       const k = gap.findIndex((w) => ['aur', 'and', 'और', 'plus', ','].includes(w));
       if (k >= 0) return found[i].end + k;
       return numberFirst ? found[i].end : next.start;
@@ -245,6 +282,17 @@
       const a = parseAmount(segments[i]);
       return { name: f.item.name, qty: a.qty, unit: a.unit, strength: a.strength, needed_by: parseDate(text, today), exact: f.exact, options: a.options };
     });
+    // "moong aur arhar dono 2 kg": 2 kg each. "dono" is the last two named, "sab" every one before it.
+    words.forEach((w, at) => {
+      if (!['dono', 'दोनों', 'dono ', 'both', 'sab', 'सब', 'each'].includes(w)) return;
+      const shared = parseAmount(words.slice(at + 1, at + 3).join(' '));
+      if (shared.qty === null || !shared.unit) return;
+      const before = items.filter((it, i) => found[i].end <= at);
+      const both = ['dono', 'दोनों', 'both'].includes(w);
+      (both ? before.slice(-2) : before.filter((it) => it.qty === null)).forEach((it) => Object.assign(it, { qty: shared.qty, unit: shared.unit, options: null, shared: true }));
+    });
+    const ordering = orderNow(text);
+    out.order_now = ordering.value;
     const unsure = items.find((it) => !it.exact);
     const finish = (intent, extra) => {
       done(intent, Object.assign({ items }, extra));
@@ -261,6 +309,11 @@
     if (items.length && supplier && !orderWord && items.every((it) => it.qty === null)) return finish('swap_supplier', { supplier: supplier.name });
     if (!items.length && (has(t, ['kya kam', 'kya kya', 'kya chahiye', 'kya khatam', 'list sunao', 'list padho', 'list batao', 'what is low', 'whats low', 'what s low', 'running low', 'क्या कम', 'क्या चाहिए', 'लिस्ट सुनाओ', 'काय कमी', 'काय हवं', 'यादी वाचा']))) return done('list');
     if (!items.length && orderWord && has(t, ['list', 'sab', 'saara', 'sara', 'all', 'everything', 'लिस्ट', 'सब', 'यादी', 'सगळं'])) return done('order_list');
+    // Several things in one breath go on the list first; ordering is asked about afterwards.
+    if (items.length > 1 || (items.length && ordering.negated)) {
+      const spoken = ['add', 'chahiye', 'चाहिए', 'karo', 'करो'];
+      if (items.some((it) => it.qty !== null || it.options) || has(t, spoken) || ordering.negated) return finish('add');
+    }
     if (items.length) {
       const now = has(t, ['abhi', 'turant', 'urgent', 'now', 'अभी', 'तुरंत']);
       if ((now && has(t, ['chahiye', 'need', 'चाहिए'])) || orderWord) return finish('order_one', { supplier: supplier ? supplier.name : null });
@@ -406,7 +459,7 @@
     'क्या कौन कौनसा कब कितना कितनी कितने क्यों कहाँ कहां कैसे काय कोण कोणता कधी किती कुठे').split(' ');
   const isQuestion = (text) => has(norm(text), QUESTION);
 
-  const api = { isQuestion, parseCategories, parseItemsLocal, buildSupplier, phoneNumber, webAddress, norm, has, distance, unitOf, findItems, matchItem, parseAmount, isBareAmount, parseDate, isoDate, yesNo, mode, tab, matchSupplier, parseLocal };
+  const api = { orderNow, isReadBack, isProceed, wholeItem, isQuestion, parseCategories, parseItemsLocal, buildSupplier, phoneNumber, webAddress, norm, has, distance, unitOf, findItems, matchItem, parseAmount, isBareAmount, parseDate, isoDate, yesNo, mode, tab, matchSupplier, parseLocal };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NLU = api;
 })(typeof window !== 'undefined' ? window : globalThis);

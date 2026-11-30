@@ -263,3 +263,24 @@ test('changes made on two devices are both kept', () => {
   assert.deepStrictEqual([merged.mode, merged.orders.length], ['clinic', 1]);
   assert.ok(Sync.equal({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 }));
 });
+
+test('long-sentence helpers: order words, proceed, read back, "saare aath"', () => {
+  const N = require('../nlu');
+  const catalog = require('../data/catalog.json');
+  assert.strictEqual(N.parseAmount('saare aath kar do').qty, null);
+  assert.strictEqual(N.parseAmount('सारे आठ कर दो').qty, null);
+  assert.strictEqual(N.parseAmount('sab 8 kg').qty, 8);
+  assert.strictEqual(N.orderNow('abhi order nahi karna').value, 'no');
+  assert.strictEqual(N.orderNow('अभी order नहीं करना ... अभी order करना है').value, 'unclear');
+  assert.strictEqual(N.orderNow('ab order karo').value, 'yes');
+  assert.strictEqual(N.orderNow('tamatar nahi hai').value, 'no');
+  for (const text of ['saare aath kar do', 'सारे आठ कर दो', 'sab add karo, order mat karna', 'jo bola wo karo',
+    'पता नहीं, जो भी मैंने बोला, वो सबको एक-एक करके add कर दो']) assert.ok(N.isProceed(text, catalog), text);
+  for (const text of ['haan', 'sab order karo', 'haan sab add karo', 'sab 2 kg', 'tamatar add karo', 'jo bola padh ke sunao', 'sab hata do', 'kya kya add karu']) {
+    assert.ok(!N.isProceed(text, catalog), text);
+  }
+  assert.ok(N.isReadBack('jo bola padh ke sunao') && N.isReadBack('अरे जो पहले था वो पढ़ के बोलो'));
+  const name = (n) => N.findItems(n, catalog).found.map((f) => f.item.name);
+  assert.deepStrictEqual(name('cherry tomatoes aur moong dal aur अरहर की दाल'), ['Cherry Tamatar', 'Moong Dal', 'Toor Dal']);
+  assert.deepStrictEqual(name('daal do'), []);
+});

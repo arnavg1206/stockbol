@@ -3,63 +3,89 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#ffb800">
+  <meta name="theme-color" content="#ffffff">
   <title>StockBol</title>
   <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Hind:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Mukta:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body data-state="idle" data-mode="restaurant" data-setup>
+<body data-state="idle" data-mode="restaurant" data-screen="setup" data-setup>
   <header class="board">
-    <h1 id="board-name">StockBol</h1>
-    <button type="button" id="profile" class="gear" aria-label="Profile aur settings" data-t-label="Profile aur settings">
-      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>
-      </svg>
-    </button>
+    <p class="brand">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v12M8 7v5M16 7v5M4 10v1M20 10v1M12 19v2"/></svg></span>
+      StockBol
+    </p>
+    <div class="board-actions">
+      <button type="button" id="language" class="pill" aria-label="Bhasha" data-t-label="Bhasha">हिं / En</button>
+      <button type="button" id="profile" class="round" aria-label="Profile aur settings" data-t-label="Profile aur settings">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
+        </svg>
+      </button>
+    </div>
   </header>
 
   <main>
     <section data-view="setup" id="setup" hidden></section>
 
+    <section data-view="list" hidden>
+      <p class="subline"><span id="board-name">StockBol</span><span id="today"></span></p>
+      <h1 id="headline"></h1>
+      <div id="filters" class="filters" role="group" aria-label="List" data-t-label="List"></div>
+      <div id="list" class="stack"></div>
+      <div class="speak">
+        <p id="hint" class="hint"></p>
+        <button type="button" id="hold" class="big-mic" data-tab="bolo" aria-label="Dabaake bolo" data-t-label="Dabaake bolo">
+          <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        </button>
+        <strong data-t="Dabaake bolo">Dabaake bolo</strong>
+      </div>
+    </section>
+
     <section data-view="bolo" hidden>
-      <button type="button" id="newchat" class="button secondary small" data-t="Nayi chat" hidden>Nayi chat</button>
+      <div class="listen-top">
+        <button type="button" id="close" class="round" data-tab="list" aria-label="Band karo" data-t-label="Band karo">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <p id="status" class="status" role="status" data-t="Taiyaar">Taiyaar</p>
+        <button type="button" id="newchat" class="button quiet small" data-t="Nayi chat" hidden>Nayi chat</button>
+      </div>
+      <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <div id="thread"></div>
       <div id="heard" class="heard" hidden>
-        <p><small data-t="Aapne bola">Aapne bola</small><span id="transcript"></span></p>
-        <button type="button" id="again" class="button secondary small" data-t="Phir se bolo">Phir se bolo</button>
+        <small data-t="Aapne bola">Aapne bola</small>
+        <p id="transcript"></p>
       </div>
+      <div id="understood" class="understood" hidden></div>
       <p id="reply" class="reply" aria-live="polite"></p>
       <div id="actions"></div>
       <div class="voice">
-        <textarea id="box" rows="2" placeholder="Tap karo, Wispr se bolo" aria-label="Tap karo, Wispr se bolo" data-t-label="Tap karo, Wispr se bolo"
+        <textarea id="box" rows="1" placeholder="Tap karo, Wispr se bolo" aria-label="Tap karo, Wispr se bolo" data-t-label="Tap karo, Wispr se bolo"
           autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" disabled></textarea>
+        <button type="button" id="mic" class="button quiet" data-t="Dabaake bolo" hidden>Dabaake bolo</button>
         <div class="voice-bar">
-          <p id="status" class="status" role="status" data-t="Taiyaar">Taiyaar</p>
-          <button type="button" id="mic" class="button secondary small" data-t="Browser mic" hidden>Browser mic</button>
+          <button type="button" id="again" class="button quiet" data-t="Phir se">Phir se</button>
+          <button type="button" id="done" class="button accent" data-tab="list" data-t="Ho gaya, list dekho">Ho gaya, list dekho</button>
         </div>
       </div>
     </section>
 
-    <section data-view="list" hidden>
-      <h2 data-t="List">List</h2>
-      <div id="list" class="stack"></div>
-    </section>
-
     <section data-view="orders" hidden>
+      <h1 data-t="Order bhejo">Order bhejo</h1>
+      <div id="drafts" class="stack"></div>
       <h2 data-t="Orders">Orders</h2>
       <div id="orders" class="stack"></div>
     </section>
 
     <section data-view="suppliers" hidden>
-      <h2 data-t="Suppliers">Suppliers</h2>
+      <h1 data-t="Suppliers">Suppliers</h1>
       <div id="suppliers" class="stack"></div>
     </section>
 
     <section data-view="history" hidden>
-      <h2 data-t="History">History</h2>
+      <h1 data-t="History">History</h1>
       <div id="history"></div>
     </section>
   </main>
@@ -67,10 +93,18 @@
   <dialog id="sheet" aria-label="Profile aur settings" data-t-label="Profile aur settings"></dialog>
 
   <nav aria-label="Tabs">
-    <button type="button" data-tab="bolo" aria-current="page" data-t="Bolo">Bolo</button>
-    <button type="button" data-tab="list"><span data-t="List">List</span> <span id="list-count" class="count"></span></button>
-    <button type="button" data-tab="orders" data-t="Orders">Orders</button>
-    <button type="button" data-tab="suppliers" data-t="Suppliers">Suppliers</button>
+    <button type="button" data-tab="list">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      <span><span data-t="Stock">Stock</span> <span id="list-count" class="count"></span></span>
+    </button>
+    <button type="button" data-tab="orders">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14l-1.5 11h-11zM9 7a3 3 0 0 1 6 0"/></svg>
+      <span data-t="Orders">Orders</span>
+    </button>
+    <button type="button" data-tab="suppliers">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+      <span data-t="Suppliers">Suppliers</span>
+    </button>
   </nav>
 
   <script src="nlu.js"></script>

@@ -9,6 +9,7 @@ const str = { type: 'string' };
 
 const SCHEMA = object({
   intent: { type: 'string', enum: INTENTS },
+  order_now: { type: 'string', enum: ['yes', 'no', 'unclear'] },
   items: {
     type: 'array',
     items: object({
@@ -46,10 +47,10 @@ ${catalog.map((c) => `- ${word(c.name)} (unit ${word(c.unit)}): ${words(c.aliase
 Suppliers: ${suppliers.join(', ') || 'none yet'}
 
 Intents:
-- add: put items on the stock list ("add 5 kg tomato", "paneer khatam ho raha hai")
+- add: put items on the stock list ("add 5 kg tomato", "paneer khatam ho raha hai"). Several items in one sentence are one add with every item, even if they also ask to order
 - list: read the list ("kya kam hai?")
 - order_list: order the whole list ("ab list order karo")
-- order_one: one item is needed now ("tomato abhi chahiye", "paneer order karo")
+- order_one: exactly one item is needed now ("tomato abhi chahiye", "paneer order karo")
 - swap_supplier: change the supplier of an order being prepared ("tamatar Sharma se")
 - confirm / cancel: yes or no
 - received: goods arrived ("tomato aa gaya")
@@ -58,7 +59,17 @@ Intents:
 - answer: a question about the list, orders, deliveries, suppliers or the conversation ("paneer kaun deta hai?", "kal kya order kiya tha?", "maine abhi kya add kiya?"). "What is low / read the list" is list, not answer
 - unclear: anything else
 
+order_now: "yes" if the speaker asks to order now; "no" if they say not to order or do not mention ordering; "unclear" only if the sentence contains both an order request and a "do not order" ("abhi order nahi karna ... abhi order karna hai"). A sentence that never mentions ordering is always "no".
+
 Rules:
+- Parse the whole sentence at once: put EVERY item named into items, in the order said, each with its own quantity or null. Never ask which items to add, and never handle only the first.
+- A number is a quantity only when it comes with an item or a unit. "saare aath", "sab", "all" mean all the items, never a quantity.
+- "dono X kg" gives X kg to each of the two items just named; "sab X kg" gives X kg to every item just named. Example: "moong dal - arhar dal dono 2 kg" means moong dal qty 2 kg AND arhar dal qty 2 kg; neither is null.
+- Adding to the list and ordering are separate. If the words conflict, use intent add and order_now "unclear"; the app asks once.
+- A missing quantity is not doubt: set qty null, no clarify, and keep confidence high. The app asks for missing quantities itself.
+- Never ask a question that is already in the conversation. If the speaker says to do what they said ("jo bola wo karo", "saare aath kar do", "sab add kar do") about the pending batch: intent add, items [], clarify null, order_now "no", confidence 0.9. Ask nothing, not even a missing quantity.
+- To read back ("padh ke bolo", "sunao") use intent list; the app reads the list and the pending batch.
+- Keep reply short and in the same language mix the speaker used.
 - The app has no prices or payments; those are settled with the supplier outside it.
 - Never guess. A value that was not said is null. For empty or garbled text use intent "unclear" with confidence 0.
 - strength is only for medicines ("500 mg"). A strength is never a quantity.
@@ -81,7 +92,7 @@ module.exports = async function parse(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   const { text } = req.body || {};
   const context = (req.body && req.body.context) || {};
-  if (typeof text !== 'string' || !text.trim() || text.length > 500) return res.status(400).json({ error: 'text must be 1-500 characters' });
+  if (typeof text !== 'string' || !text.trim() || text.length > 1000) return res.status(400).json({ error: 'text must be 1-1000 characters' });
   if (!process.env.ANTHROPIC_API_KEY) return res.status(503).json({ error: 'ANTHROPIC_API_KEY is not set' });
 
   const content = [
@@ -90,6 +101,7 @@ module.exports = async function parse(req, res) {
     `Last item mentioned: ${String(context.lastItem || 'none').slice(0, 60)}`,
     `Mode: ${['clinic', 'shop'].includes(context.mode) ? context.mode : 'restaurant'}`,
     `Pending question: ${JSON.stringify(context.pending || null).slice(0, 1000)}`,
+    `Pending batch, the items of the last long sentence and whether each is on the list yet: ${JSON.stringify(context.batch || []).slice(0, 3000)}`,
     `Reply language: ${REPLY_IN[context.language] || 'Hinglish in Latin script'}`,
     `Suppliers and what they supply: ${JSON.stringify(context.supplies || []).slice(0, 3000)}`,
     `Recent orders, newest first: ${JSON.stringify(context.orders || []).slice(0, 3000)}`,
@@ -98,7 +110,7 @@ module.exports = async function parse(req, res) {
   ].join('\n');
 
   try {
-    return res.status(200).json(await askClaude({ system: systemPrompt(context), content, schema: SCHEMA }));
+    return res.status(200).json(await askClaude({ system: systemPrompt(context), content, schema: SCHEMA, maxTokens: 2000, timeout: 9000 }));
   } catch (error) {
     console.error('parse failed', error.message);
     return res.status(502).json({ error: 'could not parse' });

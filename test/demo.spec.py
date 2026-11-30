@@ -27,7 +27,7 @@ def check(name, condition, detail=""):
 
 
 def server(port):
-    env = dict(os.environ, PORT=str(port), SUPABASE_URL="http://localhost:3499", SUPABASE_SECRET_KEY="sb_secret_test", APP_SECRET="test", ANTHROPIC_API_KEY="", ELEVENLABS_API_KEY="", DEMO_SUPPLIER_NUMBER="+910000000000")
+    env = dict(os.environ, PORT=str(port), SUPABASE_URL="http://localhost:4499", SUPABASE_SECRET_KEY="sb_secret_test", APP_SECRET="test", ANTHROPIC_API_KEY="", ELEVENLABS_API_KEY="", DEMO_SUPPLIER_NUMBER="+910000000000")
     process = subprocess.Popen(["node", "dev-server.js"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(50):
         try:
@@ -37,6 +37,36 @@ def server(port):
             time.sleep(0.1)
     process.kill()
     sys.exit("server did not start")
+
+
+def screen(page):
+    return page.evaluate("document.body.dataset.screen")
+
+
+def go(page, name):
+    """Tabs are hidden on the dark listening screen; the big mic on Home opens it."""
+    if screen(page) == name:
+        return
+    if screen(page) == "bolo":
+        page.click("#close")
+    if name == "bolo":
+        if screen(page) != "list":
+            page.click('nav [data-tab="list"]')
+        page.click("#hold")
+    else:
+        page.click(f'nav [data-tab="{name}"]')
+
+
+def profile(page):
+    if screen(page) == "bolo":
+        page.click("#close")
+    page.click("#profile")
+
+
+def ready(page):
+    """Wait until the app has left setup, then open the listening screen."""
+    page.wait_for_function("!document.body.hasAttribute('data-setup') && !document.getElementById('box').disabled")
+    go(page, "bolo")
 
 
 def phone(browser, port):
@@ -54,14 +84,14 @@ def phone(browser, port):
 def sample(page):
     """First open shows setup; the demo starts from the sample data."""
     page.click("text=Sample data se dekho")
-    page.wait_for_selector("#box:not([disabled])")
+    ready(page)
 
 
 def send_all(page):
     """Tap every WhatsApp button, as the person would. Returns the addresses opened."""
     opened = []
     if not page.is_visible('[data-view="orders"]'):
-        page.click('[data-tab="orders"]')
+        go(page, "orders")
     while page.locator("#orders a.button").count():
         link = page.locator("#orders a.button").first
         opened.append(link.get_attribute("href"))
@@ -70,12 +100,13 @@ def send_all(page):
             link.click()
         popup.value.close()
         page.wait_for_function(f"document.querySelectorAll('#orders a.button').length < {left}")
-    page.click('[data-tab="bolo"]')
+    go(page, "bolo")
     return opened
 
 
 def speak(page, text):
     """Type like dictation does, then wait for the 1.5 s auto-submit and the reply."""
+    go(page, "bolo")
     page.evaluate("document.getElementById('reply').textContent = ''")
     page.click("#box")
     page.fill("#box", text)
@@ -125,7 +156,7 @@ def demo(page):
     text = page.inner_text("#orders")
     check("orders show Sent and no money", text.count("Sent") == 2 and "₹" not in text and "UPI" not in text, text)
     page.screenshot(path=SHOTS / "3-orders.png", full_page=True)
-    page.click('[data-tab="bolo"]')
+    go(page, "bolo")
     expect(page, "Clinic mode", "Clinic mode on.")
     expect(page, "Paracetamol 500 mg, 10 strips add karo", "Paracetamol 500 mg, 10 strips. Sahi hai?")
     stored = page.evaluate("JSON.parse(localStorage.getItem('stockbol.v1')).list.map(e => e.name)")
@@ -134,15 +165,15 @@ def demo(page):
     expect(page, "Haan", "Paracetamol 500 mg, 10 strips add ho gaya.")
     seconds = time.time() - started
     check(f"demo path under 60 s ({seconds:.1f} s)", seconds < 60)
-    page.click('[data-tab="list"]')
+    go(page, "list")
     check("List shows paracetamol", "Paracetamol 500 mg" in page.inner_text("#list"))
     page.screenshot(path=SHOTS / "5-list.png", full_page=True)
-    page.click("#profile")
+    profile(page)
     page.click("text=History dekho")
     check("History has actions", page.locator("#history .event").count() >= 6)
     page.screenshot(path=SHOTS / "6-history.png", full_page=True)
     page.reload()
-    page.wait_for_selector("#box:not([disabled])")
+    ready(page)
     check("data survives reload", page.locator("#orders .order").count() == 2)
 
 
@@ -327,9 +358,9 @@ def onboarding(page):
     page.click("text=Ho gaya")
     shot(page, "s7-done")
     page.click("text=Shuru karein")
-    page.wait_for_selector("#box:not([disabled])")
+    ready(page)
     page.reload()
-    page.wait_for_selector("#box:not([disabled])")
+    ready(page)
     check("board shows the business name", page.inner_text("#board-name") == "Meena Kirana")
     saved = page.evaluate(STORE)
     check("profile remembered", saved["profile"] == {"name": "Meena", "business": "Meena Kirana", "type": "shop", "kind": "Kirana", "sells": "atta, chawal, sabun"}, saved["profile"])
@@ -343,13 +374,13 @@ def onboarding(page):
     expect(page, "list order karo", "Surf Excel 2 packets, Gopal Traders se. Sabun 4 pieces, Metro Online se. Order karun?")
     expect(page, "Gopal se sabun", "yeh nahi bechte")
     expect(page, "cancel", "cancel")
-    page.click('[data-tab="suppliers"]')
+    go(page, "suppliers")
     page.locator("#suppliers .supplier-card").first.locator("text=Badlo").click()
     check("edit form is filled", page.input_value("#s-name") == "Gopal Traders" and page.locator(".item-row").count() == 2)
     page.locator("[aria-label='Atta ki unit']").select_option("packet")
     page.click("text=Supplier save karo")
     check("new unit saved", "Atta (packet)" in page.inner_text("#suppliers"))
-    page.click('[data-tab="bolo"]')
+    go(page, "bolo")
     expect(page, "list order karo", "Order karun?")
     check("nothing sent before haan", not page.evaluate(STORE)["orders"])
     expect(page, "haan", "1 order taiyaar. Button dabakar WhatsApp se bhejiye. 1 order website pe karna hai.")
@@ -381,9 +412,9 @@ def onboarding(page):
     page.once("dialog", lambda d: d.accept())
     page.locator("#suppliers .supplier-card").nth(1).locator("text=Hatao").click()
     check("supplier removed", page.locator("#suppliers .supplier-card").count() == 1)
-    page.click('[data-tab="orders"]')
+    go(page, "orders")
     check("old orders still show", page.locator("#orders .order").count() == 2)
-    page.click("#profile")
+    profile(page)
     shot(page, "t2-profile")
     check("profile sheet shows the owner", "Meena, Shop, Kirana" in page.inner_text("#sheet"))
     page.click("text=Profile badlo")
@@ -393,11 +424,11 @@ def onboarding(page):
     page.keyboard.press("Enter")
     page.click(".tiles button[data-value='shop']")
     page.click("button:text-is('Aage')")
-    page.wait_for_selector("#box:not([disabled])")
+    ready(page)
     saved = page.evaluate(STORE)
     check("profile edit keeps data", page.inner_text("#board-name") == "Meena General Store" and len(saved["suppliers"]) == 1 and len(saved["orders"]) == 2)
     check("no small tap targets on Bolo", not small_targets(page), small_targets(page))
-    page.click("#profile")
+    profile(page)
     page.click("#sheet >> text=Log out")
     page.wait_for_selector("text=Apna account chuniye")
     check("log out keeps the account", page.evaluate(STORE)["profile"]["business"] == "Meena General Store")
@@ -405,21 +436,21 @@ def onboarding(page):
 
     # a second, separate account
     page.click("text=Sample data se dekho")
-    page.wait_for_selector("#box:not([disabled])")
+    ready(page)
     check("second account starts empty", page.inner_text("#board-name") == "Demo Rasoi" and page.locator("#orders .order").count() == 0)
     expect(page, "Add 3 kg onion", "Pyaaz 3 kg add ho gaya.")
-    page.click("#profile")
+    profile(page)
     shot(page, "a2-sheet")
     page.click("#sheet >> text=Meena General Store")
     page.wait_for_function("document.getElementById('board-name').textContent === 'Meena General Store'")
     check("switching shows that account's data", page.locator("#orders .order").count() == 2 and "Pyaaz" not in page.evaluate("document.getElementById('list').textContent"))
-    page.click("#profile")
+    profile(page)
     page.once("dialog", lambda d: d.accept())
     page.click("text=Account delete karo")
     page.wait_for_selector("text=Apna account chuniye")
     check("delete erases only that account", page.evaluate("localStorage.getItem('stockbol.v1')") is None and page.locator("button.account").count() == 1)
     page.click("button.account")
-    page.wait_for_selector("#box:not([disabled])")
+    ready(page)
     check("the other account survives", page.inner_text("#board-name") == "Demo Rasoi" and "Pyaaz" in page.evaluate("document.getElementById('list').textContent"))
 
 
@@ -462,7 +493,7 @@ def categories(page):
     check("supplier card shows the categories", "Saari sabzi, Saare phal" in page.inner_text(".step .card"))
     page.click("text=Ho gaya")
     page.click("text=Shuru karein")
-    page.wait_for_selector("#box:not([disabled])")
+    ready(page)
     expect(page, "add 2 kg cucumber", "Kheera 2 kg add ho gaya.")
     expect(page, "apple 3 kg add karo", "Seb 3 kg add ho gaya.")
     expect(page, "paneer 1 kg add karo", "Paneer 1 kg add ho gaya.")
@@ -484,7 +515,7 @@ def tracking(page):
     for said in ["Add 5 kg tomato", "Add 3 kg onion", "Add 2 kg paneer", "list order karo", "haan"]:
         speak(page, said)
     send_all(page)
-    page.click('[data-tab="orders"]')
+    go(page, "orders")
     mandi = page.locator("#orders .order", has_text="Fresh Mandi")
     mandi.locator("button:text-is('Aa gaya')").first.click()
     check("partial delivery counted", "1/2 aaya" in mandi.inner_text(), mandi.inner_text())
@@ -502,15 +533,16 @@ def tracking(page):
     saved = page.evaluate(STORE)
     check("deleted order takes its items off the list", len(saved["orders"]) == 1 and saved["list"] == [], saved["list"])
 
-    page.click('[data-tab="bolo"]')
+    go(page, "bolo")
     speak(page, "Add 4 kg potato")
     speak(page, "Add 1 kg tomato")
     expect(page, "aloo hata do", "Aloo list se delete kar diya.")
-    page.click('[data-tab="list"]')
+    go(page, "list")
     shot(page, "t4-list")
     check("no small tap targets on List", not small_targets(page), small_targets(page))
+    page.click("#list .item-main")
     page.once("dialog", lambda d: d.accept())
-    page.locator("#list .card").locator("text=Delete").click()
+    page.locator("#list .buttons").locator("text=Delete").click()
     check("list item deleted by tap", page.evaluate(STORE)["list"] == [])
 
 
@@ -522,8 +554,8 @@ def languages(page):
     page.wait_for_selector("text=नमुना डेटाने पहा")
     shot(page, "l1-welcome-mr")
     page.click("text=नमुना डेटाने पहा")
-    page.wait_for_selector("#box:not([disabled])")
-    check("page text translated", page.inner_text('[data-tab="orders"]') == "ऑर्डर" and page.get_attribute("#box", "placeholder") == "टॅप करा, Wispr ने बोला")
+    ready(page)
+    check("page text translated", page.text_content('[data-tab="orders"]').strip() == "ऑर्डर" and page.get_attribute("#box", "placeholder") == "टॅप करा, Wispr ने बोला")
     expect(page, "Add 5 kg tomato", "टोमॅटो 5 किलो ॲड झालं.")
     expect(page, "list order karo", "ऑर्डर करू?")
     shot(page, "l2-order-mr")
@@ -531,25 +563,25 @@ def languages(page):
     expect(page, "हो", "1 ऑर्डर तयार.")
     send_all(page)
     for tab in ["list", "orders", "suppliers"]:
-        page.click(f'[data-tab="{tab}"]')
+        go(page, tab)
         check(f"no small tap targets, {tab} (mr)", not small_targets(page), small_targets(page))
         shot(page, f"l3-{tab}-mr")
     for code, orders, reply in [("en", "Orders", "Onion 2 kg added."), ("hi", "ऑर्डर", "प्याज़ 2 किलो")]:
-        page.click("#profile")
+        profile(page)
         page.click(f"[data-language='{code}']")
-        page.wait_for_selector("#box:not([disabled])")
-        check(f"{code} screens", page.inner_text('[data-tab="orders"]') == orders)
+        ready(page)
+        check(f"{code} screens", page.text_content('[data-tab="orders"]').strip() == orders)
         expect(page, "pyaaz 2 kg add karo" if code == "en" else "aloo 1 kg add karo", reply if code == "en" else "आलू 1 किलो ऐड हो गया।")
-    page.click("#profile")
+    profile(page)
     shot(page, "l4-sheet-hi")
 
 
 def login(browser):
     """Make a login on one phone, open it on a second, and watch changes travel both ways."""
-    first = phone(browser, 3411)
+    first = phone(browser, 4411)
     store = "JSON.parse(localStorage.getItem(JSON.parse(localStorage.getItem('stockbol.accounts')).active))"
     expect(first, "Add 5 kg tomato", "Tamatar 5 kg add ho gaya.")
-    first.click("#profile")
+    profile(first)
     first.click("text=Phone login banao")
     first.fill("#l-phone", "98765 43210")
     first.fill("#l-pin", "482915")
@@ -559,15 +591,15 @@ def login(browser):
     shot(first, "g1-register")
     first.fill("#l-again", "482915")
     first.click("button:text-is('Login banao')")
-    first.wait_for_selector("#box:not([disabled])")
-    first.click("#profile")
+    ready(first)
+    profile(first)
     check("profile shows the login", "+919876543210" in first.inner_text("#sheet"))
     shot(first, "g2-logged-in")
     first.click("text=Band karo")
 
     second = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True).new_page()
     second.on("pageerror", lambda e: errors.append(str(e)))
-    second.goto("http://localhost:3411/")
+    second.goto("http://localhost:4411/")
     second.click("text=Phone number se login")
     second.fill("#l-phone", "9876543210")
     second.fill("#l-pin", "000000")
@@ -577,7 +609,7 @@ def login(browser):
     shot(second, "g3-login")
     second.fill("#l-pin", "482915")
     second.click("button:text-is('Login karo')")
-    second.wait_for_selector("#box:not([disabled])")
+    ready(second)
     names = [e["name"] for e in second.evaluate(store)["list"]]
     check("second phone gets the list and chat", names == ["Tamatar"] and "5 kg tomato" in second.inner_text('[data-view="bolo"]'), names)
     check("the PIN is not kept on the phone", "482915" not in second.evaluate("JSON.stringify(localStorage)"))
@@ -597,15 +629,15 @@ def login(browser):
     second.wait_for_function(both.replace("=== 3", "=== 2"), timeout=20000)
     check("a deletion travels too", "Paneer" not in second.evaluate("document.getElementById('list').textContent"))
 
-    second.click("#profile")
+    profile(second)
     second.click("#sheet >> text=Log out")
     second.wait_for_selector("text=Phone number se login")
     check("log out removes the account from that phone", second.locator("button.account").count() == 0 and "Pyaaz" not in second.evaluate("JSON.stringify(localStorage)"))
     second.context.close()
     first.reload()
-    first.wait_for_selector("#box:not([disabled])")
+    ready(first)
     check("the first phone stays logged in", len(first.evaluate(store)["list"]) == 2)
-    first.click("#profile")
+    profile(first)
     first.once("dialog", lambda d: d.accept())
     first.click("text=Account delete karo")
     first.wait_for_selector("text=Phone number se login")
@@ -650,7 +682,7 @@ def chat(page):
     page.screenshot(path=shot_view)
 
     page.reload()
-    page.wait_for_selector("#box:not([disabled])")
+    ready(page)
     check("chat survives a reload", "likh dena" in page.inner_text("#thread") and "kyun nahi" in page.inner_text("#heard"))
     check("the open question survives a reload", page.locator("#actions .row").count() == 1)
     expect(page, "haan", "1 order taiyaar.")
@@ -667,24 +699,195 @@ def chat(page):
     page.unroute("**/api/parse")
 
 
+FULL = ("रुको, रुको, अभी order नहीं करना: - 5 kg प्याज - garlic - cherry tomatoes, 1 kg - चीनी, 5 kg - rice, 2 kg"
+        " - मूंग दाल - अरहर की दाल दोनों 2 kg। अभी order करना है")
+SEVEN = {"Pyaaz": 5, "Lehsun": None, "Cherry Tamatar": 1, "Cheeni": 5, "Chawal": 2, "Moong Dal": 2, "Toor Dal": 2}
+
+
+def batches(page):
+    """Several items in one sentence, with the model replaced by a stand-in."""
+    answer = {}
+    calls = []
+
+    def model(route):
+        calls.append(json.loads(route.request.post_data))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+
+    def reply_with(intent, items=(), order_now="no", confidence=0.95, reply="", clarify=None):
+        answer.clear()
+        answer.update(intent=intent, order_now=order_now, confidence=confidence, reply=reply, supplier=None, tab=None, mode=None, clarify=clarify,
+                      items=[dict(name=n, qty=q, unit="kg" if q else None, strength=None, needed_by=None, category="grocery") for n, q in items])
+
+    listed = lambda: {e["name"]: e["qty"] for e in page.evaluate(STORE)["list"]}
+    orders = lambda: len(page.evaluate(STORE)["orders"])
+    seven = list(SEVEN.items())
+    page.route("**/api/parse", model)
+
+    fresh(page)
+    reply_with("add", [("Pyaaz", 5), ("garlic", None), ("cherry tomatoes", 1), ("Cheeni", 5), ("rice", 2), ("moong dal", 2), ("arhar dal", 2)], "unclear")
+    reply = speak(page, FULL)
+    check("full example: 7 items with their quantities", listed() == SEVEN, listed())
+    check("full example: one summary line", "7 cheezein add: pyaaz 5 kg, lehsun (kitna?), cherry tamatar 1 kg" in reply, reply)
+    check("full example: one order question", reply.count("Sab order karun?") == 1 and reply.count("?") == 2, reply)
+    check("full example: nothing ordered yet", orders() == 0)
+    shot(page, "b1-full-example")
+    reply = speak(page, "सारे आठ कर दो")
+    check("'saare aath kar do' does not ask about kg", "7 kg" not in reply and "8 kg" not in reply and len(calls) == 1, reply)
+    check("'saare aath kar do' keeps all seven", listed() == SEVEN, listed())
+    check("'saare aath' never confirms the order", orders() == 0 and page.locator("#actions .row").count() == 1)
+    reply = speak(page, "पता नहीं, जो भी मैंने बोला, वो सबको एक-एक करके add कर दो")
+    check("'jo bola wo karo' goes ahead without a question", "kitna chahiye" not in reply.lower() and "ya 8" not in reply and listed() == SEVEN, reply)
+    reply = speak(page, "अरे, जो पहले था वो पढ़ के बोलो ना यार")
+    check("read back names every item", all(n in reply for n in ["Pyaaz 5 kg", "Lehsun (qty baaki)", "Toor Dal 2 kg"]) and len(calls) == 1, reply)
+    reply = expect(page, "haan", "order taiyaar")
+    check("haan makes the orders", orders() > 0)
+
+    fresh(page)
+    reply_with("add", [("Pyaaz", 5), ("garlic", None), ("cherry tomato", 1)])
+    reply = speak(page, "5 kg pyaaz, garlic, 1 kg cherry tomato")
+    check("2 complete, 1 missing", listed() == {"Pyaaz": 5, "Lehsun": None, "Cherry Tamatar": 1}, listed())
+    check("missing quantity asked in the one line", reply.count("kitna?") == 1 and "Sab order" not in reply, reply)
+    go(page, "list")
+    check("list marks the missing quantity", "qty baaki" in page.inner_text("#list"))
+    go(page, "bolo")
+    reply_with("add", [("garlic", 2)])
+    speak(page, "lehsun do kilo")
+    check("the missing quantity is filled, not duplicated", listed() == {"Pyaaz": 5, "Lehsun": 2, "Cherry Tamatar": 1}, listed())
+
+    fresh(page)
+    reply_with("add", [("moong", None), ("arhar", 2)])
+    speak(page, "moong aur arhar dono 2 kg")
+    check("dono is kept even if the model drops one", listed() == {"Moong Dal": 2, "Toor Dal": 2}, listed())
+
+    fresh(page)
+    reply_with("add", [("moong", 2), ("arhar", 2)])
+    speak(page, "moong aur arhar dono 2 kg")
+    check("dono: 2 kg each", listed() == {"Moong Dal": 2, "Toor Dal": 2}, listed())
+
+    fresh(page)
+    reply_with("add", [("Pyaaz", 5), ("Chawal", 2)], "no")
+    reply = speak(page, "pyaaz 5 kg chawal 2 kg sab add karo, order mat karna")
+    check("added, no order question", listed() == {"Pyaaz": 5, "Chawal": 2} and "order karun" not in reply.lower() and orders() == 0, reply)
+    reply = speak(page, "sab add karo, order mat karna")
+    check("repeating it orders nothing", orders() == 0 and "karun" not in reply.lower(), reply)
+
+    fresh(page)
+    reply_with("add", [("Pyaaz", None), ("Chawal", 2), ("Cheeni", None)], clarify={"type": "qty", "options": ["7", "8"]})
+    reply = speak(page, "pyaaz, chawal 2 kg, cheeni saat aath")
+    check("only the doubtful item waits", listed() == {"Chawal": 2, "Cheeni": None} or listed() == {"Chawal": 2}, listed())
+    before = len(calls)
+    reply = speak(page, "saare aath kar do")
+    check("after a batch: all added, no kg question", set(listed()) == {"Pyaaz", "Chawal", "Cheeni"} and "kg ya" not in reply and len(calls) == before, (reply, listed()))
+
+    fresh(page)
+    reply_with("add", [("Tamatar", 50), ("Chawal", 2)])
+    speak(page, "tamatar pachaas kilo aur chawal 2 kg")
+    check("an unusual amount waits, the rest is saved", listed() == {"Chawal": 2}, listed())
+    reply = speak(page, "jo bola padh ke sunao")
+    check("read back: list plus pending", "Chawal 2 kg" in reply and "Abhi add nahi hua: Tamatar 50 kg" in reply, reply)
+    check("reading keeps the question open", page.evaluate("document.body.dataset.state") == "ask")
+    speak(page, "jo bola wo karo")
+    check("proceed saves the amount that was said", listed() == {"Chawal": 2, "Tamatar": 50}, listed())
+
+    fresh(page)
+    reply_with("add", [("Pyaaz", 5), ("Chawal", 2)], confidence=0.4, reply="Kya main ye add karun?")
+    speak(page, "ye sab dekh lo")
+    check("an unsure result saves nothing yet", listed() == {})
+    speak(page, "sab add kar do")
+    check("but is kept, and added when told", listed() == {"Pyaaz": 5, "Chawal": 2}, listed())
+
+    fresh(page)
+    reply_with("add", [("Tamatar", 5)])
+    expect(page, "5 kilo tamatar kal tak", "Tamatar 5 kg add ho gaya.")
+    page.unroute("**/api/parse")
+
+    # without the model: the on-device parser
+    fresh(page)
+    speak(page, FULL)
+    check("offline: the full example", listed() == SEVEN, listed())
+    fresh(page)
+    expect(page, "5 kilo tamatar kal tak", "Tamatar 5 kg, kal tak. Add ho gaya.")
+    fresh(page)
+    speak(page, "moong aur arhar dono 2 kg")
+    check("offline: dono", listed() == {"Moong Dal": 2, "Toor Dal": 2}, listed())
+
+
+def screens(page):
+    """The new design: Home, listening and sending an order by tap."""
+    fresh(page)
+    go(page, "list")
+    check("empty home", page.inner_text("#headline") == "List khali hai")
+    expect(page, "Add 5 kg tomato by Friday", "Add ho gaya.")
+    expect(page, "paneer 2 kg add karo", "Paneer 2 kg add ho gaya.")
+    check("understood card shows what was added", "Paneer" in page.inner_text("#understood") and "2 kg" in page.inner_text("#understood"))
+    shot(page, "n2-listening")
+    page.click("#again")
+    names = [e["name"] for e in page.evaluate(STORE)["list"]]
+    check("'Phir se' takes back the last sentence only", names == ["Tamatar"], names)
+    speak(page, "paneer 3 kg add karo")
+    check("no small tap targets, listening", not small_targets(page), small_targets(page))
+    speak(page, "lehsun add karo")
+    page.click("#done")
+    check("done goes home", screen(page) == "list")
+    check("headline counts what to order", page.inner_text("#headline") == "3 cheezein order karni hain", page.inner_text("#headline"))
+    text = page.inner_text("#list")
+    check("cards are bilingual with need and tag", "Tamatar · Tomato" in text and "5 kg chahiye" in text and "qty baaki" in text, text)
+    check("no money anywhere", not re.search("₹|UPI|Udhaar|Total", page.inner_text("body")))
+    check("no small tap targets, home", not small_targets(page), small_targets(page))
+    shot(page, "n1-home")
+    page.screenshot(path=SHOTS / "n1-home-view.png")
+    go(page, "orders")
+    check("one draft per supplier", page.locator("#drafts .draft").count() == 2, page.inner_text("#drafts"))
+    check("quantity-less item is named, not ordered", "Lehsun ki quantity baaki" in page.inner_text("#drafts"))
+    first = page.locator("#drafts .draft").first
+    check("preview shows the message", "Fresh Mandi" in first.locator(".preview").inner_text())
+    first.locator("text=Badlo").click()
+    page.locator("#drafts .draft >> text=Sharma Traders").click()
+    check("supplier changed", "Sharma Traders" in page.locator("#drafts .draft").first.inner_text())
+    check("no small tap targets, order", not small_targets(page), small_targets(page))
+    shot(page, "n3-order")
+    check("nothing sent before the tap", page.evaluate(STORE)["orders"] == [])
+    send = page.locator("#drafts a.send").first
+    check("send opens WhatsApp with the message", send.get_attribute("href").startswith("https://wa.me/910000000000?text="))
+    with page.expect_popup() as popup:
+        send.click()
+    popup.value.close()
+    page.wait_for_function(STORE + ".orders.length === 1")
+    saved = page.evaluate(STORE)
+    check("the tap records one sent order", saved["orders"][0]["status"] == "sent" and page.locator("#drafts .draft").count() == 1, saved["orders"])
+    speak(page, "list order karo")
+    expect(page, "haan", "order taiyaar")
+    go(page, "orders")
+    check("an order waiting to be sent is not drafted twice", page.locator("#drafts a.send").count() == 0, page.inner_text("#drafts"))
+    go(page, "list")
+    page.click("#language")
+    check("language pill offers four", page.locator("#sheet [data-language]").count() == 4)
+    page.click("#sheet [data-language='hi']")
+    page.wait_for_function("document.documentElement.lang === 'hi'")
+    page.wait_for_function("document.getElementById('headline').textContent !== ''")
+    shot(page, "n4-home-hi")
+
+
 SHOTS.mkdir(parents=True, exist_ok=True)
-database = subprocess.Popen(["node", "test/fake-supabase.js"], cwd=ROOT, env=dict(os.environ, PORT="3499"))
-good = server(3411)
+database = subprocess.Popen(["node", "test/fake-supabase.js"], cwd=ROOT, env=dict(os.environ, PORT="4499"))
+good = server(4411)
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = phone(browser, 3411)
+        page = phone(browser, 4411)
         demo(page)
         other_flows(page)
         answers(page)
         model_replies(page)
-        voice_out(phone(browser, 3411))
+        voice_out(phone(browser, 4411))
         onboarding(page)
-        chat(phone(browser, 3411))
+        chat(phone(browser, 4411))
+        batches(phone(browser, 4411))
         login(browser)
-        languages(phone(browser, 3411))
-        tracking(phone(browser, 3411))
-        categories(phone(browser, 3411))
+        languages(phone(browser, 4411))
+        tracking(phone(browser, 4411))
+        categories(phone(browser, 4411))
+        screens(phone(browser, 4411))
         browser.close()
 finally:
     good.kill()

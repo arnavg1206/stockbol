@@ -66,5 +66,9 @@
   {"name":"Butter","category":"dairy","hi":"मक्खन","mr":"लोणी","en":"Butter","domain":"restaurant","unit":"kg","max":100,"fuzzy":false,"aliases":["butter","makkhan","मक्खन","लोणी"]},
   {"name":"Cheeni","category":"grocery","hi":"चीनी","mr":"साखर","en":"Sugar","domain":"restaurant","unit":"kg","max":100,"fuzzy":false,"aliases":["cheeni","chini","sugar","shakkar","चीनी","साखर"]},
   {"name":"Namak","category":"grocery","hi":"नमक","mr":"मीठ","en":"Salt","domain":"restaurant","unit":"kg","max":100,"fuzzy":false,"aliases":["namak","salt","नमक","मीठ"]},
-  {"name":"Dal","category":"grocery","hi":"दाल","mr":"डाळ","en":"Lentils","domain":"restaurant","unit":"kg","max":100,"fuzzy":false,"aliases":["toor dal","lentils","arhar dal","chana dal","moong dal","दाल","डाळ"]}
+  {"name":"Dal","category":"grocery","hi":"दाल","mr":"डाळ","en":"Lentils","domain":"restaurant","unit":"kg","max":100,"fuzzy":false,"aliases":["lentils","दाल","डाळ"]},
+  {"name":"Toor Dal","category":"grocery","hi":"अरहर दाल","mr":"तूर डाळ","en":"Toor dal","domain":"restaurant","unit":"kg","max":100,"fuzzy":false,"aliases":["toor dal","tur dal","toor","arhar dal","arhar ki dal","arhar","अरहर की दाल","अरहर दाल","अरहर","तूर दाल","तूर डाळ","तूर"]},
+  {"name":"Moong Dal","category":"grocery","hi":"मूंग दाल","mr":"मूग डाळ","en":"Moong dal","domain":"restaurant","unit":"kg","max":100,"fuzzy":false,"aliases":["moong dal","mung dal","moong ki dal","moong","मूंग दाल","मूंग की दाल","मूंग","मूग डाळ","मूग"]},
+  {"name":"Chana Dal","category":"grocery","hi":"चना दाल","mr":"चणा डाळ","en":"Chana dal","domain":"restaurant","unit":"kg","max":100,"fuzzy":false,"aliases":["chana dal","chane ki dal","चना दाल","चने की दाल","चणा डाळ"]},
+  {"name":"Cherry Tamatar","category":"vegetables","hi":"चेरी टमाटर","mr":"चेरी टोमॅटो","en":"Cherry tomato","domain":"restaurant","unit":"kg","max":100,"fuzzy":false,"aliases":["cherry tamatar","cherry tomato","cherry tomatoes","चेरी टमाटर","चेरी टोमॅटो"]}
 ]

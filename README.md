@@ -56,17 +56,25 @@ Choose Hinglish, English, Hindi or Marathi on the first screen or from the profi
 
 Each item goes to the supplier you added it under, so the app never asks which one. A supplier who named the item comes before one who covers its category. If two suppliers have the same item, the one you added first is used; say the other's name ("tamatar Sharma se") to switch.
 
+## Screens
+
+- **Stock** (home) lists what has to be ordered. Hold the big mic to speak, or tap it to open the listening screen.
+- **Listening** shows what you said and what was understood. Say several items in one sentence: complete ones are saved at once, missing quantities are marked "qty baaki", and ordering is asked about once. **Phir se** takes the last sentence back. "Padh ke sunao" reads the list back; "jo bola wo karo" saves what was heard without more questions.
+- **Orders** shows one block per supplier with the message preview. Tapping **WhatsApp pe bhejo** there, or saying "haan" when asked, is the only way an order is made.
+
+Real-model check of the long-sentence cases (costs a few API calls): `node test/live-parse.js`.
+
 ## Speaking to it
 
-On the phone, set [Wispr Flow](https://wisprflow.ai) up as your keyboard. Open the **Bolo** tab, tap the big box, tap Wispr's mic and speak. When the text has stopped changing for 1.5 seconds, it submits by itself.
+On the phone, set [Wispr Flow](https://wisprflow.ai) up as your keyboard. Open the listening screen, tap the text box, tap Wispr's mic and speak. When the text has stopped changing for 1.5 seconds, it submits by itself.
 
-No Wispr? Tap **Browser mic**, which uses the browser's speech recognition (`hi-IN`). It needs HTTPS (or localhost) and a browser that supports it, such as Chrome.
+No Wispr? Hold **Dabaake bolo**, which uses the browser's speech recognition (`hi-IN`). It needs HTTPS (or localhost) and a browser that supports it, such as Chrome.
 
 Replies are read aloud by [ElevenLabs](https://elevenlabs.io) through `/api/speak`. It is the only voice: without `ELEVENLABS_API_KEY`, or if a request fails, replies are shown as text. Replies are cut off after 1,500 characters.
 
 ## Chat and follow-ups
 
-The **Bolo** screen keeps the conversation, saved per account (the last 50 exchanges). The model receives the last eight, plus the list, recent orders and suppliers, so follow-ups work:
+The listening screen keeps the conversation, saved per account (the last 50 exchanges). The model receives the last eight, plus the list, recent orders and suppliers, so follow-ups work:
 
 - "paneer 2 kg add karo", then "aur ek kilo"
 - "paneer kaun deta hai?", "kal kya order kiya tha?"
@@ -115,7 +123,7 @@ Also try: "Kya kam hai?", "Tomato abhi chahiye", "Tamatar Sharma se", "Tomato aa
 Nothing is sent automatically, and no messaging service or paid account is needed.
 
 1. Say the order, then "haan". The order is saved as waiting.
-2. Tap **WhatsApp se bhejo** (on the Bolo screen or in Orders). WhatsApp opens to the supplier's number with the message typed.
+2. Tap **WhatsApp se bhejo** (on the listening screen or in Orders). WhatsApp opens to the supplier's number with the message typed.
 3. Press send in WhatsApp.
 
 Tapping the button marks the order Sent. The app cannot tell whether you pressed send.
