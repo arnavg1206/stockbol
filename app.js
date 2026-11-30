@@ -234,7 +234,21 @@
 
   /* ---------- words ---------- */
   const item = (name) => catalog.find((c) => c.name === name) || { name, en: name, hi: name, mr: name, unit: 'piece', max: null };
+  // "Tomatoes" or "टमाटर" saved as its own item earlier is the known item "Tamatar".
+  function foldDuplicates() {
+    const names = new Map();
+    S.items = S.items.filter((own) => {
+      const known = N.wholeItem(own.name.replace(/\(.*?\)/g, ''), baseCatalog);
+      if (known) names.set(own.name, known.name);
+      return !known;
+    });
+    if (!names.size) return;
+    [S.list, ...S.suppliers.map((s) => s.items), ...S.orders.map((o) => o.items)].forEach((rows) => rows.forEach((row) => {
+      if (names.has(row.name)) row.name = names.get(row.name);
+    }));
+  }
   function refresh() {
+    if (baseCatalog.length) foldDuplicates();
     catalog = baseCatalog.concat(S.items);
     suppliers = S.suppliers;
   }
@@ -315,10 +329,16 @@
     howMuchMark: ['kitna?', 'how much?', 'कितना?', 'किती?'],
     listedFirst: [(n) => `${n} list mein daal diya.`, (n) => `${n} is on the list.`, (n) => `${n} लिस्ट में डाल दिया।`, (n) => `${n} यादीत टाकलं.`],
     orderAll: ['Sab order karun?', 'Shall I order everything?', 'सब ऑर्डर करूँ?', 'सगळं ऑर्डर करू?'],
+    rushSaid: [(w, l) => `Aapne bola ${w} chahiye: ${l}`, (w, l) => `You need this ${w}: ${l}`, (w, l) => `आपने बोला ${w} चाहिए: ${l}`, (w, l) => `तुम्ही सांगितलं ${w} हवं: ${l}`],
+    rushOnly: ['Order karun? Ya aur kuch bhi chahiye?', 'Shall I order? Or do you need anything else too?', 'ऑर्डर करूँ? या और कुछ भी चाहिए?', 'ऑर्डर करू? की आणखी काही हवं?'],
+    rushMore: [(l) => `List mein aur bhi hai: ${l}. Sirf yeh order karun, ya poori list? Aur kuch chahiye toh boliye.`, (l) => `Also on the list: ${l}. Shall I order only these, or the whole list? Say if you need more.`, (l) => `लिस्ट में और भी है: ${l}। सिर्फ़ यह ऑर्डर करूँ, या पूरी लिस्ट? और कुछ चाहिए तो बोलिए।`, (l) => `यादीत आणखी आहे: ${l}. फक्त हे ऑर्डर करू, की पूर्ण यादी? आणखी काही हवं तर सांगा.`],
+    rushAll: [(l) => `Poori list: ${l}. Order karun?`, (l) => `Whole list: ${l}. Shall I order?`, (l) => `पूरी लिस्ट: ${l}। ऑर्डर करूँ?`, (l) => `पूर्ण यादी: ${l}. ऑर्डर करू?`],
+    rushKept: ['Theek hai, sirf yeh. Order karun?', 'Okay, only these. Shall I order?', 'ठीक है, सिर्फ़ यह। ऑर्डर करूँ?', 'ठीक आहे, फक्त हे. ऑर्डर करू?'],
     noQtyOrder: [(n) => `${n} ki quantity baaki hai, order mein nahi.`, (n) => `${n} has no quantity yet, so it is not in the order.`, (n) => `${n} की मात्रा बाकी है, ऑर्डर में नहीं।`, (n) => `${n} चं प्रमाण बाकी आहे, ऑर्डरमध्ये नाही.`],
     noOrder: ['Theek hai, order nahi kar raha.', 'Okay, not ordering.', 'ठीक है, ऑर्डर नहीं कर रहा।', 'ठीक आहे, ऑर्डर करत नाही.'],
     notUnderstood: [(n) => `${n} samajh nahi aaya.`, (n) => `Did not understand ${n}.`, (n) => `${n} समझ नहीं आया।`, (n) => `${n} समजलं नाही.`],
     needsYes: [(l) => `${l} dawai hai: "haan" bolne par hi add hogi.`, (l) => `${l} is a medicine: it is added only when you say yes.`, (l) => `${l} दवा है: "हाँ" बोलने पर ही ऐड होगी।`, (l) => `${l} औषध आहे: "हो" म्हटल्यावरच ॲड होईल.`],
+    howMuchOf: [(n) => `${n}: kitna chahiye?`, (n) => `${n}: how much do you need?`, (n) => `${n}: कितना चाहिए?`, (n) => `${n}: किती हवं?`],
     stillOpen: [(l) => `Abhi add nahi hua: ${l}.`, (l) => `Not added yet: ${l}.`, (l) => `अभी ऐड नहीं हुआ: ${l}।`, (l) => `अजून ॲड झालं नाही: ${l}.`],
     leftBlank: [(n) => `Theek hai, ${n} ki quantity baaki rakhi.`, (n) => `Okay, left the quantity of ${n} blank.`, (n) => `ठीक है, ${n} की मात्रा बाकी रखी।`, (n) => `ठीक आहे, ${n} चं प्रमाण बाकी ठेवलं.`],
   });
@@ -411,6 +431,51 @@
     if (flow.kind === 'add') finishBatch();
   }
 
+  /* ---------- needed soon ---------- */
+  // S.rush = {at, when:{kind, n}, names, asked}: what was asked for urgently, until it is ordered or dropped.
+  const rush = () => (S.rush && Date.now() - S.rush.at < 10 * 60 * 1000 ? S.rush : null);
+  const rushDue = () => Boolean(rush() && !S.rush.asked);
+  const noteRush = (when, names) => {
+    const old = rush();
+    S.rush = { at: Date.now(), when: when || old.when, names: [...new Set([...(old ? old.names : []), ...names])], asked: false };
+  };
+  const rushFor = (name) => (rush() && S.rush.names.includes(name) ? S.rush.when : null);
+  // [Hinglish, English, Hindi, Marathi]
+  function whenText({ kind, n }, lang = S.language) {
+    const i = { hinglish: 0, en: 1, hi: 2, mr: 3 }[lang] || 0;
+    if (kind === 'hours') return [`${n} ghante mein`, `within ${n} ${n === 1 ? 'hour' : 'hours'}`, `${n} घंटे में`, `${n} तासात`][i];
+    if (kind === 'minutes') return [`${n} minute mein`, `within ${n} minutes`, `${n} मिनट में`, `${n} मिनिटांत`][i];
+    if (kind === 'tonight') return ['aaj raat tak', 'by tonight', 'आज रात तक', 'आज रात पर्यंत'][i];
+    if (kind === 'today') return ['aaj hi', 'today', 'आज ही', 'आजच'][i];
+    return ['jaldi se jaldi', 'as soon as possible', 'जल्दी से जल्दी', 'लवकरात लवकर'][i];
+  }
+  const listed = (lines) => lines.map((l) => label(l)).join(', ');
+  // What was asked for, what else is waiting, and one question. Nothing is ordered without "haan".
+  function askRush() {
+    S.rush.asked = true;
+    if (!suppliers.length) return say(t('addSupplier'));
+    const ready = pending && pending.step === 'send' && !pending.once ? pending.lines.filter((l) => rushFor(l.name)) : [];
+    const { lines: all, notes } = orderLines();
+    const mine = ready.concat(all.filter((l) => rushFor(l.name) && !ready.some((r) => r.name === l.name)))
+      .map((l) => Object.assign({}, l, { rush: S.rush.when, needed_by: N.isoDate(new Date()) }));
+    if (!mine.length) { if (notes.length) say(notes.join(' ')); return undefined; }
+    const others = all.filter((l) => !mine.some((m) => m.name === l.name));
+    replies = replies.filter((r) => ![t('confirmOrder'), t('orderAll')].includes(r));
+    const question = others.length ? t('rushMore', listed(others)) : t('rushOnly');
+    pending = { step: 'send', urgent: true, lines: mine, others, question };
+    mine.forEach((l) => {
+      let entry = findEntry(l);
+      if (!entry) {
+        entry = { id: uid(), name: l.name, qty: l.qty, unit: l.unit, strength: l.strength, needed_by: l.needed_by, orderedQty: 0 };
+        S.list.push(entry);
+      }
+      entry.urgent = S.rush.when;
+    });
+    if (notes.length) say(notes.join(' '));
+    say(t('rushSaid', whenText(S.rush.when), mine.map(lineText).join(' ')));
+    return say(question);
+  }
+
   /* ---------- everything said in one sentence ---------- */
   // S.batch = {at, orderNow, items:[draft + {bid, state}]}, state: 'held' (needs an answer), 'added', 'noqty'.
   const BATCH_KEPT = 10 * 60 * 1000;
@@ -476,6 +541,15 @@
     if (!b) return;
     const blank = inState('noqty').filter((d) => S.list.some((e) => e.name === d.name && !e.qty));
     if (blank.length === 1 && b.items.length === 1) say(t('listedFirst', itemName(blank[0].name)));
+    if (rushDue()) b.askedOrder = true; // the urgent question takes the place of "order everything?"
+    // Nothing can be ordered until a quantity is known: ask that first.
+    const allBlank = blank.length && blank.length === b.items.length && !b.askedQty;
+    if (allBlank && (b.orderNow !== 'no' || rushDue())) {
+      b.askedQty = true;
+      const question = t('howMuchOf', blank.map((d) => itemName(d.name)).join(', '));
+      pending = { step: 'noqty', question, names: blank.map((d) => d.name), order: b.orderNow !== 'no' };
+      return say(question);
+    }
     if (b.orderNow !== 'no' && !b.askedOrder) {
       b.askedOrder = true;
       return askOrderAll();
@@ -525,6 +599,7 @@
       return say(t('needsYes', label(medicine)));
     }
     if (open.length) return say(t('stillOpen', open.map((d) => itemName(d.name)).join(', ')));
+    if (rushDue()) b.askedOrder = true;
     if (b.orderNow !== 'no' && !b.askedOrder) {
       b.askedOrder = true;
       return askOrderAll();
@@ -642,7 +717,8 @@
   // A supplier item saved without a strength covers any strength; an exact one is preferred.
   const offerFor = (supplier, x) => {
     const same = supplier.items.filter((o) => o.name === x.name && o.unit === x.unit && (!x.strength || !o.strength || o.strength === x.strength));
-    return same.find((o) => o.strength === x.strength) || same[0] || (supplies(supplier, item(x.name).category) ? x : undefined);
+    const otherUnit = supplier.items.find((o) => o.name === x.name && (!x.strength || !o.strength || o.strength === x.strength));
+    return same.find((o) => o.strength === x.strength) || same[0] || (otherUnit || supplies(supplier, item(x.name).category) ? x : undefined);
   };
   // "Has all the vegetables": the supplier covers every item of that category, in any unit.
   const supplies = (supplier, category) => (supplier.categories || []).includes(category);
@@ -651,6 +727,7 @@
   const choicesFor = (x) => suppliers.filter((s) => offerFor(s, x)).sort((a, b) => listsItem(b, x) - listsItem(a, x));
   const orderLine = (x, supplier) => ({
     name: x.name, qty: x.qty, unit: x.unit, strength: x.strength || null, needed_by: x.needed_by || null, supplier: supplier.name,
+    rush: x.rush || rushFor(x.name),
   });
   const supplierByName = (name) => suppliers.find((s) => s.name === name);
   const lineText = (l) => t('line', label(l), l.supplier);
@@ -692,6 +769,7 @@
     if (!choices.length) return say(t('noSupplier', itemName(x.name)));
     const line = orderLine(x, choices.find((c) => c.name === preferred) || choices[0]);
     pending = { step: 'send', lines: [line] };
+    if (rushDue()) return undefined; // asked together with the rest of the list
     const spoken = label(line); // lowercased mid-sentence, except names like "ORS"
     say([t('single', line.supplier, ['hi', 'mr'].includes(S.language) ? spoken : spoken.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())), t('confirmOrder')].join(' '));
   }
@@ -728,6 +806,12 @@
         : { hello: `Hello ${supplier.name}, new order:`, by: (d) => `by ${d}` };
     return [
       word.hello,
+      ...(() => {
+        const urgent = lines.find((l) => l.rush);
+        if (!urgent) return [];
+        const head = { hi: 'जल्दी चाहिए', mr: 'तातडीचं' }[lang] || 'Urgent';
+        return [`${head}: ${whenText(urgent.rush, ['hi', 'mr'].includes(lang) ? lang : 'en')}`];
+      })(),
       ...lines.map((l) => {
         const name = lang === 'hi' ? item(l.name).hi : lang === 'mr' ? item(l.name).mr : item(l.name).en;
         const unit = unitName(l.unit, l.qty, lang);
@@ -747,6 +831,7 @@
         entry = { id: uid(), name: line.name, qty: line.qty, unit: line.unit, strength: line.strength, needed_by: line.needed_by, orderedQty: 0 };
         S.list.push(entry);
       }
+      delete entry.urgent;
       entry.orderedQty = round(entry.orderedQty + line.qty);
       entry.qty = Math.max(entry.qty, entry.orderedQty);
     });
@@ -768,6 +853,7 @@
   function prepare() {
     const { lines } = pending;
     pending = null; // a second "haan" must not create the orders twice
+    S.rush = null;
     const orders = [...new Set(lines.map((l) => l.supplier))].map((name) => {
       const order = buildOrder(name, lines.filter((l) => l.supplier === name));
       log(L(order.website ? 'Website pe order karna hai: {0}' : 'WhatsApp pe bhejna hai: {0}', name));
@@ -788,6 +874,7 @@
     const held = pending && pending.flow ? pending.flow.queue : pending && pending.step === 'batch' ? inState('held') : [];
     held.forEach((d) => mark(d, 'dropped'));
     pending = null;
+    S.rush = null;
     say(t('cancelled'));
   }
 
@@ -822,8 +909,24 @@
         if (saved) mark(Object.assign(saved, d), 'added');
       });
       const left = waiting.filter((n) => !targets.includes(n));
-      if (!pending && left.length) pending = { step: 'noqty', question: p.question, names: left };
+      if (!pending && left.length) pending = Object.assign({}, p, { names: left });
+      if (!pending && p.order && !rushDue()) askOrderAll();
       return true;
+    }
+
+    if (p.urgent && !amt.qty) {
+      if (N.wantsOnly(text)) { say(t('rushKept')); return true; }
+      if (!names.length && N.wantsAll(text)) {
+        const lines = p.lines.concat(p.others || []);
+        pending = { step: 'send', lines };
+        say(t('rushAll', listed(lines)));
+        return true;
+      }
+      // "paneer bhi": already on the list, so it joins this order without being added again.
+      if (names.length && !supplier && names.every((n) => (p.others || []).some((o) => o.name === n))) {
+        noteRush(null, names);
+        return true;
+      }
     }
 
     // Items the model was unsure it had heard: "haan" saves them.
@@ -911,7 +1014,11 @@
   }
 
   function act(result, text) {
-    const intent = result.intent;
+    const unlisted = result.intent === 'order_list' && (result.items || []).some((r) => {
+      const known = N.matchItem(r.name || '', catalog);
+      return known && !S.list.some((e) => e.name === known.item.name);
+    });
+    const intent = unlisted ? 'order_one' : result.intent;
     const clarify = result.clarify;
     // While an order waits for its yes, anything unclear repeats the question.
     const unclear = () => {
@@ -950,6 +1057,10 @@
         if (clarify.type === 'qty') Object.assign(doubted, { qty: null, options: clarify.options });
         if (clarify.type === 'unit' && clarify.options.length > 1) doubted.unitOptions = clarify.options.slice(0, 2).map((u) => N.unitOf(N.norm(u)) || u);
       }
+      const never = intent === 'received' || result.urgency === 'later' || (N.orderNow(text).negated && N.orderNow(text).value === 'no');
+      const soon = never ? null : N.urgency(text) || (result.urgency === 'now' ? { kind: 'asap' } : null);
+      // A time that was said ("2 ghante") is never a quantity.
+      if (soon && soon.n) raw.filter((r) => !r.unit && Number(r.qty) === soon.n).forEach((r) => { r.qty = null; });
       const drafts = raw.map(toDraft);
       // "dono 2 kg" is also read on the phone, in case the model gave it to only one of the two.
       N.parseLocal(text, catalog, suppliers, new Date()).items.filter((i) => i.shared).forEach((i) => {
@@ -968,12 +1079,19 @@
       const held = pending;
       pending = null;
       const named = N.matchSupplier(result.supplier || '', suppliers);
+      // Needed soon, or one more item while that question is open.
+      const adding = held && held.urgent && intent !== 'received';
+      if (soon || adding) noteRush(soon, (adding ? held.lines.map((l) => l.name) : []).concat(known.map((d) => d.name)));
+      // Asked for something already listed, without a new amount: order it, don't list it twice.
+      const onList = (d) => !d.qty && !doubtful(d) && S.list.some((e) => e.name === d.name && e.qty > e.orderedQty);
+      if ((soon || adding) && known.every(onList)) return undefined;
       // Ordering is one item at a time; several at once go to the list first.
-      if (intent === 'add' || (intent === 'order_one' && known.length > 1)) {
+      if (intent === 'add' || (intent === 'order_one' && known.length > 1) || (soon && known.length === 1 && !known[0].qty && !findEntry(known[0]))) {
         if (lost.length) say(t('notUnderstood', lost.join(', ')));
         // Ordering is only asked about when the sentence itself mentions it.
         const ordering = result.order_now === 'unclear' && N.orderNow(text).value === 'no' && !N.orderNow(text).negated ? 'no' : result.order_now;
-        addBatch(known, intent === 'order_one' ? 'yes' : ordering || 'no');
+        const wasAsked = held && held.step === 'noqty' && held.order; // the quantity for an order
+        addBatch(known, intent === 'order_one' || wasAsked ? 'yes' : ordering || 'no');
         // An order that was waiting for "haan" keeps waiting, now with what was just filled in.
         if (!pending && held && held.step === 'send' && held.once) {
           const { lines } = orderLines();
@@ -1027,6 +1145,8 @@
     else if (N.isReadBack(text)) readBack(); // reading changes nothing, so an open question stays open
     else if (batch() && N.isProceed(text, catalog)) proceed(text);
     else if (!(pending && await answer(text))) act(await parse(text), text);
+    // Once nothing else is being asked, come back with what is needed soon.
+    if (rushDue() && (!pending || pending.step === 'send')) askRush();
 
     const reply = replies.join(' ') || t('garbled');
     noteChanges(before);
@@ -1089,6 +1209,7 @@
     shown = [];
     S.chat = [];
     S.lastItem = null;
+    S.rush = null;
     S.batch = null;
     understood = [];
     undo = null;
@@ -1213,11 +1334,18 @@
     const nodes = [];
     const tap = (word, kind) => button(L(word), () => submit(L(word)), kind);
     const row = (...buttons) => el('div', { class: 'row' }, buttons);
-    if (p && p.lines) {
+    if (p && p.urgent) {
+      [...new Set(p.lines.map((l) => l.supplier))].forEach((name) => {
+        const order = buildOrder(name, p.lines.filter((l) => l.supplier === name));
+        nodes.push(el('div', { class: 'preview urgent-order' }, el('small', { class: 'eyebrow' }, L('WhatsApp pe yeh jayega')), el('p', {}, order.message)),
+          sendButton(order, `${L(order.website ? 'Website kholo' : 'WhatsApp pe bhejo')}: ${name}`));
+      });
+    } else if (p && p.lines) {
       nodes.push(el('div', { class: 'card' },
         p.lines.map((l) => el('div', { class: 'line' }, el('span', {}, shortLabel(l), el('small', {}, l.supplier))))));
     }
     if (p && (p.lines || p.step === 'clinic' || p.step === 'item')) nodes.push(row(tap('Haan'), tap('Nahi', 'secondary')));
+    if (p && p.urgent && p.others.length) nodes.push(tap('Poori list', 'secondary'));
     S.orders.filter((o) => shown.includes(o.id) && waiting(o)).forEach((o) => nodes.push(handLink(o)));
     if (demoUnset && S.orders.some((o) => waiting(o) && !o.website && !o.phone)) keyMissing('DEMO_SUPPLIER_NUMBER');
     $('actions').replaceChildren(...nodes);
@@ -1252,13 +1380,20 @@
     return [days === 1 ? L('Kal') : L('{0} din', days), days === 1 ? 'urgent' : ''];
   }
 
+  function nextStep(e) {
+    if (!e.qty) return L('Quantity batayein');
+    if (S.orders.some((o) => waiting(o) && o.items.some((i) => i.name === e.name))) return L('WhatsApp pe bhejein');
+    if (!isOpen(e)) return L('Delivery ka intezaar');
+    if (e.urgent) return L('Abhi order karein ({0})', whenText(e.urgent));
+    return e.needed_by ? L('{0} tak order karein', dayLabel(e.needed_by)) : L('Order karein');
+  }
   function itemCard(e) {
     const tag = tagFor(e);
     const need = !e.qty ? L('Kitna?') : isOpen(e) ? L('{0} chahiye', amount(Object.assign({}, e, { qty: round(e.qty - e.orderedQty) }))) : amount(e);
     const details = [need, e.orderedQty > 0 && isOpen(e) && L('{0} order hua', e.orderedQty), e.needed_by && L('{0} tak', dayLabel(e.needed_by))].filter(Boolean).join(', ');
     return el('div', { class: 'item-card card-entry' },
       el('button', { type: 'button', class: 'item-main', 'aria-expanded': String(openCard === e.id), onclick: () => { openCard = openCard === e.id ? null : e.id; renderHome(); } },
-        el('span', {}, el('strong', {}, bilingual(e)), el('small', {}, details)),
+        el('span', {}, el('strong', {}, bilingual(e)), el('small', {}, details), el('small', { class: 'next' }, L('Agla kaam: {0}', nextStep(e)))),
         tag && el('span', { class: `tag ${tag[1]}` }, tag[0])),
       openCard === e.id && el('div', { class: 'buttons' },
         e.orderedQty > 0 && button(L('Aa gaya'), () => {
@@ -1289,6 +1424,24 @@
   /* ---------- order bhejo: one block per supplier ---------- */
   let picked = {}; // list entry id -> supplier chosen with "Badlo"
   let changing = null; // the supplier block whose alternatives are showing
+  // The person's tap, after reading the preview, is their yes. They still press send in WhatsApp.
+  function sendButton(order, text) {
+    return el('a', {
+      class: 'button accent send', href: orderLink(order), target: '_blank', rel: 'noopener noreferrer',
+      onclick: () => {
+        if (order.website) copy(order.message);
+        setTimeout(() => {
+          if (S.orders.some((o) => o.id === order.id)) return;
+          order.at = Date.now();
+          S.orders.unshift(order);
+          commitOrder(order);
+          S.batch = null;
+          S.rush = null;
+          tapped();
+        }, 0);
+      },
+    }, text || L(order.website ? 'Website kholo' : 'WhatsApp pe bhejo'));
+  }
   function renderDrafts() {
     const prepared = S.orders.filter(waiting).flatMap((o) => o.items);
     const { lines, notes } = S.profile && suppliers.length ? orderLines(undefined, prepared) : { lines: [], notes: [] };
@@ -1297,21 +1450,7 @@
       const supplier = supplierByName(name);
       const order = buildOrder(name, mine.map(({ entry, ...line }) => line));
       const others = suppliers.filter((s) => s !== supplier && mine.some((l) => offerFor(s, l)));
-      const send = el('a', {
-        class: 'button accent send', href: orderLink(order), target: '_blank', rel: 'noopener noreferrer',
-        // The tap, after reading the preview, is the person's yes. They still press send in WhatsApp.
-        onclick: () => {
-          if (order.website) copy(order.message);
-          setTimeout(() => {
-            if (S.orders.some((o) => o.id === order.id)) return;
-            order.at = Date.now();
-            S.orders.unshift(order);
-            commitOrder(order);
-            S.batch = null;
-            tapped();
-          }, 0);
-        },
-      }, L(order.website ? 'Website kholo' : 'WhatsApp pe bhejo'));
+      const send = sendButton(order);
       return el('div', { class: 'draft' },
         el('div', { class: 'who' }, el('span', { class: 'avatar', 'aria-hidden': 'true' }, name.charAt(0).toUpperCase()),
           el('div', {}, el('strong', {}, name), el('small', {}, contactText(supplier))),
