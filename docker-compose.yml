@@ -1,0 +1,20 @@
+# One command: docker compose up --build   ->   http://localhost:3000
+# No keys needed to start. Without ANTHROPIC_API_KEY the app uses its on-device parser,
+# and without ELEVENLABS_API_KEY replies are text only. Optional keys: see .env.example.
+services:
+  stockbol:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      DEMO_SUPPLIER_NUMBER: ${DEMO_SUPPLIER_NUMBER:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:-}
+      ELEVENLABS_MODEL: ${ELEVENLABS_MODEL:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
+      APP_SECRET: ${APP_SECRET:-}
+    restart: unless-stopped

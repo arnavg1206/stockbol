@@ -4,6 +4,25 @@ Voice stock list and ordering for small shops, restaurants and clinics. Built fo
 
 Staff speak Hindi, English or Hinglish. StockBol keeps the list, matches each item to your supplier, and prepares each supplier's order in their language (Hindi, Marathi or English). You send it with one tap: WhatsApp opens with the message typed, or the supplier's website opens with the order copied. Orders list items and quantities only. Rates and payment stay between you and the supplier, outside the app.
 
+## Run with Docker
+
+```bash
+docker compose up
+```
+
+Open <http://localhost:3000>. After changing code, use `docker compose up --build`.
+
+No keys are needed to start, and every environment variable is optional. To turn features on, `cp .env.example .env` and replace the placeholders for the keys you have:
+
+| Variable | Turns on | Without it |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Understanding free speech, follow-up questions, reading websites | A basic on-device parser |
+| `ELEVENLABS_API_KEY` | Spoken replies | Replies as text |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `APP_SECRET` | Phone and PIN login across devices | Data stays in the browser |
+| `DEMO_SUPPLIER_NUMBER` | A WhatsApp number for the sample suppliers | You choose the contact in WhatsApp |
+
+The app shows "key not set" when a feature needs a missing key. `ANTHROPIC_MODEL`, `ELEVENLABS_VOICE_ID` and `ELEVENLABS_MODEL` override defaults. WhatsApp sending itself needs no key.
+
 ## Run it locally
 
 Needs Node 20.12 or later. There is no build step and nothing to install.
