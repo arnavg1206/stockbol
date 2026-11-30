@@ -1,6 +1,6 @@
 [
-  {"name":"Fresh Mandi","aliases":["fresh mandi","fresh","mandi","फ्रेश मंडी","मंडी"],"items":[{"name":"Tamatar","unit":"kg"},{"name":"Pyaaz","unit":"kg"},{"name":"Aloo","unit":"kg"}],"language":"hi"},
-  {"name":"Sharma Traders","aliases":["sharma traders","sharma","शर्मा"],"items":[{"name":"Tamatar","unit":"kg"},{"name":"Chawal","unit":"kg"},{"name":"Atta","unit":"kg"},{"name":"Tel","unit":"litre"}],"language":"hi"},
+  {"name":"Fresh Mandi","aliases":["fresh mandi","fresh","mandi","फ्रेश मंडी","मंडी"],"items":[{"name":"Tamatar","unit":"kg"},{"name":"Pyaaz","unit":"kg"},{"name":"Aloo","unit":"kg"},{"name":"Lehsun","unit":"kg"},{"name":"Cherry Tamatar","unit":"kg"}],"language":"hi"},
+  {"name":"Sharma Traders","aliases":["sharma traders","sharma","शर्मा"],"items":[{"name":"Tamatar","unit":"kg"},{"name":"Chawal","unit":"kg"},{"name":"Atta","unit":"kg"},{"name":"Tel","unit":"litre"},{"name":"Cheeni","unit":"kg"},{"name":"Moong Dal","unit":"kg"},{"name":"Toor Dal","unit":"kg"},{"name":"Chana Dal","unit":"kg"}],"language":"hi"},
   {"name":"Patil Veg","aliases":["patil veg","patil","पाटिल","पाटील"],"items":[{"name":"Tamatar","unit":"kg"},{"name":"Pyaaz","unit":"kg"},{"name":"Aloo","unit":"kg"}],"language":"mr"},
   {"name":"Gupta Dairy","aliases":["gupta dairy","gupta","गुप्ता"],"items":[{"name":"Paneer","unit":"kg"},{"name":"Doodh","unit":"litre"}],"language":"hi"},
   {"name":"Shree Dairy","aliases":["shree dairy","shree","shri dairy","श्री"],"items":[{"name":"Paneer","unit":"kg"},{"name":"Doodh","unit":"litre"}],"language":"mr"},

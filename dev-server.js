@@ -5,6 +5,8 @@ const path = require('path');
 
 const root = __dirname;
 if (fs.existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.env'));
+// A placeholder copied from .env.example is not a key.
+for (const [name, value] of Object.entries(process.env)) if (/^your-/.test(value)) delete process.env[name];
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
 const PUBLIC = new Set(['/index.html', '/styles.css', '/app.js', '/nlu.js', '/setup.js', '/i18n.js', '/sync.js', '/data/catalog.json', '/data/suppliers.json']);

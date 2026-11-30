@@ -38,6 +38,20 @@
     return { flush, clear: () => { clearTimeout(timer); box.value = ''; } };
   }
 
+  /* One line for each key a feature has found missing. The app carries on without it. */
+  const KEY_NOTES = {
+    ANTHROPIC_API_KEY: '{0}: key not set. Sirf basic samajh, isi phone pe.',
+    ELEVENLABS_API_KEY: '{0}: key not set. Jawab likha hua dikhega, awaaz nahi.',
+    DEMO_SUPPLIER_NUMBER: '{0}: key not set. WhatsApp mein contact khud chuniye.',
+  };
+  const missing = new Set();
+  function keyMissing(name) {
+    missing.add(name);
+    const note = document.getElementById('keynote');
+    note.replaceChildren(...[...missing].map((key) => el('p', {}, L(KEY_NOTES[key], key))));
+    note.hidden = false;
+  }
+
   const TYPES = {
     restaurant: { label: 'Restaurant', ask: 'Kis tarah ka restaurant?', hint: 'Dhaba, cafe, hotel', kinds: ['Dhaba', 'Cafe', 'Mithai', 'Cloud kitchen'] },
     clinic: { label: 'Clinic', ask: 'Kis tarah ka clinic?', hint: 'Doctor, dentist, pharmacy', kinds: ['General', 'Dental', 'Bachchon ka', 'Pharmacy'] },
@@ -79,6 +93,7 @@
         return { items, categories: [...new Set([...categories, ...(body.text ? N.parseCategories(body.text) : [])])] };
       }
     } catch { /* offline */ }
+    if (response && response.status === 503) keyMissing('ANTHROPIC_API_KEY');
     // Spoken lists can always be read on the phone; websites cannot.
     if (body.text) return { items: N.parseItemsLocal(body.text, catalog), categories: N.parseCategories(body.text) };
     if (response && response.status === 503) return { items: [], categories: [], error: 'Website padhne ke liye ANTHROPIC_API_KEY chahiye. Bolke add karo.' };
@@ -365,6 +380,6 @@
     draw();
   }
 
-  window.UI = { el, button, autoSubmit };
+  window.UI = { el, button, autoSubmit, keyMissing };
   window.Setup = { start, supplierForm, loginForm, TYPES, CATEGORIES };
 })();

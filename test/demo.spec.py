@@ -27,7 +27,7 @@ def check(name, condition, detail=""):
 
 
 def server(port):
-    env = dict(os.environ, PORT=str(port), SUPABASE_URL="http://localhost:4499", SUPABASE_SECRET_KEY="sb_secret_test", APP_SECRET="test", ANTHROPIC_API_KEY="", ELEVENLABS_API_KEY="", DEMO_SUPPLIER_NUMBER="+910000000000")
+    env = dict(os.environ, PORT=str(port), SUPABASE_URL="http://localhost:3499", SUPABASE_SECRET_KEY="sb_secret_test", APP_SECRET="test", ANTHROPIC_API_KEY="", ELEVENLABS_API_KEY="", DEMO_SUPPLIER_NUMBER="+910000000000")
     process = subprocess.Popen(["node", "dev-server.js"], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(50):
         try:
@@ -578,7 +578,7 @@ def languages(page):
 
 def login(browser):
     """Make a login on one phone, open it on a second, and watch changes travel both ways."""
-    first = phone(browser, 4411)
+    first = phone(browser, 3411)
     store = "JSON.parse(localStorage.getItem(JSON.parse(localStorage.getItem('stockbol.accounts')).active))"
     expect(first, "Add 5 kg tomato", "Tamatar 5 kg add ho gaya.")
     profile(first)
@@ -599,7 +599,7 @@ def login(browser):
 
     second = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True).new_page()
     second.on("pageerror", lambda e: errors.append(str(e)))
-    second.goto("http://localhost:4411/")
+    second.goto("http://localhost:3411/")
     second.click("text=Phone number se login")
     second.fill("#l-phone", "9876543210")
     second.fill("#l-pin", "000000")
@@ -869,25 +869,25 @@ def screens(page):
 
 
 SHOTS.mkdir(parents=True, exist_ok=True)
-database = subprocess.Popen(["node", "test/fake-supabase.js"], cwd=ROOT, env=dict(os.environ, PORT="4499"))
-good = server(4411)
+database = subprocess.Popen(["node", "test/fake-supabase.js"], cwd=ROOT, env=dict(os.environ, PORT="3499"))
+good = server(3411)
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = phone(browser, 4411)
+        page = phone(browser, 3411)
         demo(page)
         other_flows(page)
         answers(page)
         model_replies(page)
-        voice_out(phone(browser, 4411))
+        voice_out(phone(browser, 3411))
         onboarding(page)
-        chat(phone(browser, 4411))
-        batches(phone(browser, 4411))
+        chat(phone(browser, 3411))
+        batches(phone(browser, 3411))
         login(browser)
-        languages(phone(browser, 4411))
-        tracking(phone(browser, 4411))
-        categories(phone(browser, 4411))
-        screens(phone(browser, 4411))
+        languages(phone(browser, 3411))
+        tracking(phone(browser, 3411))
+        categories(phone(browser, 3411))
+        screens(phone(browser, 3411))
         browser.close()
 finally:
     good.kill()
